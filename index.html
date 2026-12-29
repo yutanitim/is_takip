@@ -2,6 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Tanıtım iş takibi</title>
   <meta name="claude:search" content="Bir tanıtım ve pazarlama ekibinin iş takip uygulaması. Ekip üyeleri görev açar, birbirine atar ve durumu günceller. Lise karşılama, ziyaret ve fuar işleri; liste, takvim, gün, pano ve zaman çizelgesi görünümleri. Koyu lacivert üst bantlı görev panosu, task tracker.">
@@ -104,7 +105,10 @@
         <div class="panel">
           <div class="panel-head">
             <h2>Ekip durumu</h2>
-            <button id="unitsBtn" class="btn small" hidden>Ekibi yönet</button>
+            <span class="head-actions">
+              <button id="typesBtn" class="btn small" hidden>İş türleri</button>
+              <button id="unitsBtn" class="btn small" hidden>Ekibi yönet</button>
+            </span>
           </div>
           <div id="unitProgress" class="unit-progress"></div>
         </div>
@@ -283,7 +287,10 @@
         </div>
         <ol id="histList" class="hist-list"></ol>
       </section>
+      <p id="creatorNote" class="form-help" hidden></p>
       <div class="dialog-actions">
+        <button type="button" class="btn ghost danger" id="deleteTaskBtn" hidden>Görevi sil</button>
+        <span class="spacer"></span>
         <button type="button" class="btn ghost" data-action="cancel">Vazgeç</button>
         <button type="submit" class="btn primary">Kaydet</button>
       </div>
@@ -329,6 +336,37 @@
         <button type="button" class="btn" data-action="today-day">Gün görünümü</button>
         <button type="button" class="btn primary" data-action="close-today">Tamam</button>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="typesDialog">
+    <div class="dlg">
+      <h2>İş türleri</h2>
+      <div class="units-wrap">
+        <table class="units-table">
+          <thead><tr><th>Tür</th><th>Özellik</th><th class="num">İş</th><th></th></tr></thead>
+          <tbody id="typesBody"></tbody>
+        </table>
+      </div>
+      <form id="typeForm" class="unit-form">
+        <h3 id="typeFormTitle">Yeni iş türü ekle</h3>
+        <div class="grid">
+          <label class="full">Tür adı
+            <input id="typeName" type="text" maxlength="60" autocomplete="off" required>
+          </label>
+          <label class="chip-toggle full"><input id="typeVisit" type="checkbox"> Okul, yer, öğrenci sayısı ve irtibat alanlarını göster</label>
+          <label class="full">Hazır alt iş listesi (isteğe bağlı, her satıra bir iş)
+            <textarea id="typeList" rows="4"></textarea>
+          </label>
+        </div>
+        <p id="typesError" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn ghost" id="typeCancelEdit" hidden>Düzenlemeyi bırak</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn ghost" data-action="close-types">Kapat</button>
+          <button type="submit" class="btn primary" id="typeSubmit">Türü ekle</button>
+        </div>
+      </form>
     </div>
   </dialog>
 

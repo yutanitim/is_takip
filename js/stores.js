@@ -72,16 +72,19 @@
     async load() {
       const d = await this.post({ action: "load" });
       this.me = d.me;
-      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs };
+      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs, types: d.types };
     }
 
     async changePassword(current, next) { this.session = (await this.post({ action: "password", current, next })).session; return this.session; }
     async addTask(task) { return (await this.post({ action: "add", task })).task; }
     async updateTask(task, base) { return (await this.post({ action: "update", task, base: base || "" })).task; }
+    async deleteTask(id) { await this.post({ action: "delete", id }); }
     async history(id) { return (await this.post({ action: "history", id })).entries || []; }
     async addComment(id, text) { return (await this.post({ action: "comment", id, text })).entry; }
     async saveUnit(oldName, unit) { return this.post({ action: "unitSave", oldName: oldName || "", unit }); }
     async deleteUnit(name) { await this.post({ action: "unitDelete", name }); }
+    async saveType(oldName, type) { return this.post({ action: "typeSave", oldName: oldName || "", type }); }
+    async deleteType(name) { await this.post({ action: "typeDelete", name }); }
     async addSub(sub) { return (await this.post({ action: "subAdd", sub })).sub; }
     async updateSub(sub) { await this.post({ action: "subUpdate", sub }); return sub; }
     async deleteSub(id) { await this.post({ action: "subDelete", id }); }
@@ -89,7 +92,7 @@
 
   // ---- Örnek veriler (localStorage) -----------------------------------------
 
-  const DEMO_KEY = "tanitim-demo-v2";
+  const DEMO_KEY = "tanitim-demo-v3";
 
   // n gün sonrası; hafta sonuna denk gelirse geçmişte cumaya, gelecekte pazartesiye kayar
   function workday(n) {
@@ -98,6 +101,11 @@
     const w = d.getDay();
     if (n && (w === 0 || w === 6)) d.setDate(d.getDate() + (n > 0 ? (w === 6 ? 2 : 1) : (w === 6 ? -1 : -2)));
     return isoOf(d);
+  }
+
+  // Ayar dosyasındaki başlangıç türleri
+  function defaultTypes(cfg) {
+    return cfg.types.map((name) => ({ name, visit: cfg.visitTypes.includes(name), list: [...(cfg.checklists[name] || [])] }));
   }
 
   function demoSeed(cfg) {
@@ -126,7 +134,7 @@
       id: cfg.idPrefix + String(i + 1).padStart(4, "0"), type, unit, title, priority, assigned: workday(a), due: workday(d), status,
       done: status === "Tamamlandı", doneDate: status === "Tamamlandı" ? workday(d) : "",
       startTime: "", endTime: "", school: "", place: "", count: "", contact: "", note: "", repeat: "", link: "",
-      updatedAt: "", updatedBy: "", ...extra
+      updatedAt: "", updatedBy: "", createdBy: [A, B, C][i % 3], ...extra
     }));
     const subs = [];
     const addList = (id, type, n) => cfg.checklists[type].forEach((title, i) => subs.push({
@@ -138,6 +146,7 @@
     return {
       tasks, subs,
       unitInfo: [A, B, C].map((name) => ({ name, email: "" })),
+      types: defaultTypes(cfg),
       history: [{ at: new Date(Date.now() - 86400000).toISOString(), by: A, id: "T-0001", action: "Yorum", detail: "Okul saati teyit etti, salon ayrıldı." }]
     };
   }
@@ -153,6 +162,7 @@
       if (!this.data) {
         try { this.data = JSON.parse(localStorage.getItem(DEMO_KEY)); } catch (_) {}
         if (!this.data || !this.data.tasks) this.data = demoSeed(this.cfg);
+        if (!this.data.types) this.data.types = defaultTypes(this.cfg);
       }
     }
     persist() { try { localStorage.setItem(DEMO_KEY, JSON.stringify(this.data)); } catch (_) {} }
@@ -162,6 +172,17 @@
       const t = this.data.tasks.find((x) => x.id === taskId);
       if (!t) throw new Error(`${taskId} bulunamadı.`);
       return t;
+    }
+    // Kod.gs'teki yetki kuralının aynısı: "owner" her şeyi, "work" durum, not ve alt iş işaretini değiştirir
+    access(t, level) {
+      const c = t.createdBy;
+      const a = !c || c === this.me.name || !this.data.unitInfo.some((u) => u.name === c) ? "owner" : t.unit === this.me.name ? "work" : "";
+      if (!a || (level === "owner" && a !== "owner")) throw new Error(`Bu görevi yalnızca açan kişi (${c}) düzenleyebilir.`);
+      if (level === "done" && t.unit !== this.me.name) throw new Error(`Alt işi yalnızca görevlendirilen kişi (${t.unit}) tamamlayabilir.`);
+      return a;
+    }
+    checkDone(old, next) {
+      if (next.done && !(old && old.done) && next.unit !== this.me.name) throw new Error(`Görevi yalnızca görevlendirilen kişi (${next.unit}) tamamlayabilir.`);
     }
     log(id, action, detail) {
       const e = { at: new Date().toISOString(), by: this.me.name, id: id || "", action, detail: detail || "" };
@@ -175,22 +196,25 @@
       const u = people.find((x) => x.name === this.userName) || people[0];
       this.me = { name: u.name };
       const c = JSON.parse(JSON.stringify(this.data));
-      return { me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, units: c.unitInfo.map((x) => x.name) };
+      return { me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types, units: c.unitInfo.map((x) => x.name) };
     }
 
     async history(id) { return this.data.history.filter((h) => h.id === id || h.id.startsWith(id + ".")).map((h) => ({ ...h })); }
 
     async addComment(id, text) { const e = this.log(id, "Yorum", text); this.persist(); return { ...e }; }
 
-    insert(task) {
-      const max = this.data.tasks.reduce((m, t) => Math.max(m, parseInt(t.id.replace(/\D/g, ""), 10) || 0), 0);
-      const saved = { ...task, id: this.cfg.idPrefix + String(max + 1).padStart(4, "0"), updatedAt: new Date().toISOString(), updatedBy: this.me.name };
+    insert(task, creator) {
+      // Silinen görevin numarası yeniden kullanılmaz
+      const ids = [...this.data.tasks.map((t) => t.id), ...this.data.history.filter((h) => h.action === "Oluşturuldu").map((h) => h.id)];
+      const max = ids.reduce((m, id) => Math.max(m, parseInt(id.replace(/\D/g, ""), 10) || 0), 0);
+      const saved = { ...task, id: this.cfg.idPrefix + String(max + 1).padStart(4, "0"), updatedAt: new Date().toISOString(), updatedBy: this.me.name, createdBy: creator || this.me.name };
       this.data.tasks.push(saved);
       this.log(saved.id, "Oluşturuldu", `${saved.title} → ${saved.unit}`);
       return saved;
     }
 
     async addTask(task) {
+      this.checkDone(null, task);
       const saved = this.insert(task);
       this.persist();
       return { ...saved };
@@ -199,9 +223,12 @@
     async updateTask(task, base) {
       const old = this.taskById(task.id);
       if (String(base || "") !== String(old.updatedAt || "")) throw conflictError(old.updatedBy, old.updatedAt);
-      const next = { ...task };
+      const next = this.access(old) === "owner" ? { ...task } : { ...old, status: task.status, done: task.done, doneDate: task.doneDate, note: task.note };
+      this.checkDone(old, next);
+      if (old.done && next.done && old.unit !== this.me.name) next.doneDate = old.doneDate;
       next.updatedAt = new Date().toISOString();
       next.updatedBy = this.me.name;
+      next.createdBy = old.createdBy;
       this.data.tasks[this.data.tasks.indexOf(old)] = next;
       const changes = Object.keys(FIELD_LABELS).filter((f) => String(old[f] || "") !== String(next[f] || ""))
         .map((f) => `${FIELD_LABELS[f]}: ${old[f] || "—"} → ${next[f] || "—"}`).join("; ");
@@ -210,11 +237,20 @@
       if (!old.done && next.done && next.repeat) {
         const due = shiftByRepeat(next.due || next.doneDate, next.repeat);
         if (!this.data.tasks.some((x) => x.id !== next.id && x.title === next.title && x.unit === next.unit && x.due === due)) {
-          out.spawned = { ...this.insert({ ...next, assigned: todayIso(), due, status: "Atandı", done: false, doneDate: "" }) };
+          out.spawned = { ...this.insert({ ...next, assigned: todayIso(), due, status: "Atandı", done: false, doneDate: "" }, old.createdBy) };
         }
       }
       this.persist();
       return out;
+    }
+
+    async deleteTask(id) {
+      const t = this.taskById(id);
+      if (t.createdBy !== this.me.name) throw new Error(`Bu görevi yalnızca oluşturan kişi (${t.createdBy}) silebilir.`);
+      this.data.tasks = this.data.tasks.filter((x) => x !== t);
+      this.data.subs = this.data.subs.filter((x) => x.taskId !== id);
+      this.log(id, "Görev silindi", `${t.title} → ${t.unit}`);
+      this.persist();
     }
 
     async saveUnit(oldName, unit) {
@@ -226,7 +262,7 @@
       if (oldName) {
         const i = list.findIndex((u) => u.name === oldName);
         list[i] = saved;
-        this.data.tasks.forEach((t) => { if (t.unit === oldName) { t.unit = saved.name; renamed++; } });
+        this.data.tasks.forEach((t) => { if (t.unit === oldName) { t.unit = saved.name; renamed++; } if (t.createdBy === oldName) t.createdBy = saved.name; });
         if (this.me.name === oldName) { this.me = { name: saved.name }; this.userName = saved.name; }
       } else list.push(saved);
       this.persist();
@@ -241,8 +277,30 @@
       this.persist();
     }
 
+    async saveType(oldName, type) {
+      const key = (x) => String(x).toLocaleLowerCase("tr-TR").trim();
+      const list = this.data.types;
+      if (list.some((t) => key(t.name) === key(type.name) && t.name !== oldName)) throw new Error(`"${type.name}" adında bir iş türü zaten var.`);
+      const saved = { name: type.name, visit: !!type.visit, list: [...type.list] };
+      let renamed = 0;
+      if (oldName) {
+        list[list.findIndex((t) => t.name === oldName)] = saved;
+        if (oldName !== saved.name) this.data.tasks.forEach((t) => { if (t.type === oldName) { t.type = saved.name; renamed++; } });
+      } else list.push(saved);
+      this.persist();
+      return { type: { ...saved }, renamed };
+    }
+
+    async deleteType(name) {
+      const n = this.data.tasks.filter((t) => t.type === name).length;
+      if (n) throw new Error(`"${name}" türünde ${n} iş var. Önce bu işlerin türünü değiştirin.`);
+      if (this.data.types.length < 2) throw new Error("En az bir iş türü kalmalı.");
+      this.data.types = this.data.types.filter((t) => t.name !== name);
+      this.persist();
+    }
+
     async addSub(sub) {
-      this.taskById(sub.taskId);
+      this.access(this.taskById(sub.taskId), "owner");
       const max = this.data.subs.filter((x) => x.taskId === sub.taskId)
         .reduce((m, x) => Math.max(m, parseInt(x.id.split(".").pop(), 10) || 0), 0);
       const saved = { ...sub, id: `${sub.taskId}.${max + 1}` };
@@ -255,7 +313,7 @@
     async updateSub(sub) {
       const i = this.data.subs.findIndex((x) => x.id === sub.id);
       if (i < 0) throw new Error(`${sub.id} bulunamadı.`);
-      this.taskById(this.data.subs[i].taskId);
+      this.access(this.taskById(this.data.subs[i].taskId), "done");
       this.data.subs[i] = { ...sub };
       this.log(sub.id, sub.done ? "Alt iş tamamlandı" : "Alt iş yeniden açıldı", sub.title);
       this.persist();
@@ -265,12 +323,12 @@
     async deleteSub(id) {
       const x = this.data.subs.find((y) => y.id === id);
       if (!x) return;
-      this.taskById(x.taskId);
+      this.access(this.taskById(x.taskId), "owner");
       this.data.subs = this.data.subs.filter((y) => y.id !== id);
       this.log(id, "Alt iş silindi", x.title);
       this.persist();
     }
   }
 
-  window.IsTakip = { SheetsStore, DemoStore, todayIso };
+  window.IsTakip = { SheetsStore, DemoStore, todayIso, defaultTypes };
 })();

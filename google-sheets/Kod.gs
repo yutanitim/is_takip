@@ -10,6 +10,7 @@ const SHEET_TASKS = "Görevler";
 const SHEET_UNITS = "Ekip";
 const SHEET_SUBS = "Altİşler";
 const SHEET_LOG = "Geçmiş";
+const SHEET_TYPES = "İşTürleri";
 
 const TZ = "Europe/Istanbul";
 
@@ -36,6 +37,7 @@ const COLUMNS = {
   link: "Bağlantı",
   updatedAt: "SonGüncelleme",
   updatedBy: "Güncelleyen",
+  createdBy: "Oluşturan",
   startTime: "BaşlangıçSaati",
   endTime: "BitişSaati",
   school: "Okul",
@@ -44,7 +46,7 @@ const COLUMNS = {
   contact: "İrtibat"
 };
 // Sonradan eklenen sütunlar: eski tablolarda yoksa ilk kullanımda otomatik olarak sona eklenir.
-const OPTIONAL_COLUMNS = ["repeat", "link", "updatedAt", "updatedBy", "startTime", "endTime", "type", "school", "place", "count", "contact"];
+const OPTIONAL_COLUMNS = ["repeat", "link", "updatedAt", "updatedBy", "startTime", "endTime", "type", "school", "place", "count", "contact", "createdBy"];
 const TIME_FIELDS = ["startTime", "endTime"];
 const LOG_COLUMNS = ["Tarih", "Kişi", "GörevNo", "İşlem", "Ayrıntı"];
 const FIELD_LABELS = {
@@ -66,9 +68,21 @@ const DATE_FIELDS = ["assigned", "due", "doneDate"];
 const STATUSES = ["Atandı", "Devam Ediyor", "Tamamlandı", "İptal"];
 const PRIORITIES = ["Yüksek", "Orta", "Düşük"];
 const REPEATS = ["Haftalık", "Aylık", "Yıllık"];
-// js/config.js içindeki types listesiyle aynı olmalı
-const TYPES = ["Lise karşılama", "Lise ziyareti", "Kampüs turu", "Fuar ve tanıtım günü",
-  "Sosyal medya", "Tasarım ve baskı", "Toplantı", "Diğer"];
+// İş türleri İşTürleri sayfasında durur ve siteden düzenlenir. Bu liste yalnızca ilk kurulumda yazılır.
+const TYPE_COLUMNS = { name: "Tür", visit: "OkulAlanları", list: "HazırListe" };
+const DEFAULT_TYPES = [
+  { name: "Lise karşılama", visit: true, list: ["Okulla tarih, saat ve öğrenci sayısını teyit et", "Salon ve sunum ekipmanını ayır",
+    "Kampüs turu güzergâhını ve rehberi belirle", "Tanıtım materyallerini hazırla",
+    "Okulu girişte karşıla", "Teşekkür mesajı gönder ve geri bildirim al"] },
+  { name: "Lise ziyareti", visit: true, list: ["Okuldan randevu al", "Ulaşımı ayarla", "Sunumu ve broşürleri hazırla", "Ziyaret notlarını gir"] },
+  { name: "Kampüs turu", visit: true, list: ["Katılımcı sayısını teyit et", "Güzergâhı ve rehberi belirle", "Bölümlere haber ver"] },
+  { name: "Fuar ve tanıtım günü", visit: true, list: ["Stant yerini ve saatini teyit et", "Stant malzemelerini hazırla",
+    "Nöbet sırasını belirle", "Aday öğrenci formlarını topla"] },
+  { name: "Sosyal medya", visit: false, list: [] },
+  { name: "Tasarım ve baskı", visit: false, list: [] },
+  { name: "Toplantı", visit: false, list: [] },
+  { name: "Diğer", visit: false, list: [] }
+];
 const ID_PREFIX = "T-";
 const MAX_ROWS = 1000;
 
@@ -121,8 +135,7 @@ function kurulum() {
     SpreadsheetApp.newDataValidation().requireValueInList(PRIORITIES, true).setAllowInvalid(false).build());
   tasks.getRange(2, col("unit"), rows, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInRange(units.getRange("B2:B200"), true).setAllowInvalid(true).build());
-  tasks.getRange(2, col("type"), rows, 1).setDataValidation(
-    SpreadsheetApp.newDataValidation().requireValueInList(TYPES, true).setAllowInvalid(true).build());
+  typesSheet_();
   tasks.setColumnWidth(col("title"), 360);
   tasks.setColumnWidth(col("note"), 240);
   tasks.getRange(2, col("repeat"), rows, 1).setDataValidation(
@@ -153,7 +166,7 @@ function kurulum() {
 
   SpreadsheetApp.getUi().alert(
     "Kurulum tamamlandı",
-    "Görevler, Ekip, Altİşler ve Geçmiş sayfaları hazır.\n\n" +
+    "Görevler, Ekip, Altİşler, İşTürleri ve Geçmiş sayfaları hazır.\n\n" +
     "Sonraki adım: Ekip sayfasına üç kişinin adını yazın (e-posta isteğe bağlı), ardından " +
     "İş Takip > 2. Kişi şifresi belirle menüsünden herkese bir şifre belirleyin.",
     SpreadsheetApp.getUi().ButtonSet.OK);
@@ -274,7 +287,16 @@ function doGet() {
 function doPost(e) {
   return respond_(() => {
     const body = JSON.parse(e.postData.contents);
-    if (body.action === "login") return { ok: true, session: login_(body.user, body.password) };
+    if (body.action === "login") {
+      // Girişler sırayla işlenir; aynı anda gönderilen denemeler hatalı deneme sınırını aşamaz
+      const loginLock = LockService.getScriptLock();
+      loginLock.waitLock(20000);
+      try {
+        return { ok: true, session: login_(body.user, body.password) };
+      } finally {
+        loginLock.releaseLock();
+      }
+    }
     if (body.action === "logout") {
       CacheService.getScriptCache().remove("s_" + String(body.session || "").slice(0, 64));
       return { ok: true };
@@ -297,10 +319,13 @@ function doPost(e) {
         case "subUpdate": return { ok: true, sub: updateSub_(body.sub, actor) };
         case "subDelete": return { ok: true, deleted: deleteSub_(body.id, actor) };
         case "add": return { ok: true, task: addTask_(body.task, actor) };
+        case "delete": return { ok: true, deleted: deleteTask_(body.id, actor) };
         case "unitSave": return Object.assign({ ok: true }, saveUnit_(body.oldName, body.unit, actor));
         case "unitDelete":
           if (body.name === me.name) throw new Error("Kendi kaydınızı silemezsiniz.");
           return { ok: true, deleted: deleteUnit_(body.name, actor) };
+        case "typeSave": return Object.assign({ ok: true }, saveType_(body.oldName, body.type, actor));
+        case "typeDelete": return { ok: true, deleted: deleteType_(body.name, actor) };
         default: throw new Error("Bilinmeyen işlem: " + body.action);
       }
     } finally {
@@ -411,8 +436,38 @@ function tasksSheet_() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_TASKS);
   if (!sheet) throw new Error("\"" + SHEET_TASKS + "\" sayfası bulunamadı. İş Takip > 1. Kurulumu yap menüsünü çalıştırın.");
   // Yeni sürümle gelen sütunları (ör. saatler) eski tablolara kendiliğinden ekle
-  if (!tasksSheet_.ensured) { ensureColumns_(sheet, OPTIONAL_COLUMNS.map((f) => COLUMNS[f])); tasksSheet_.ensured = true; }
+  if (!tasksSheet_.ensured) {
+    const hadCreator = "createdBy" in columnsMap_(sheet, COLUMNS, []);
+    ensureColumns_(sheet, OPTIONAL_COLUMNS.map((f) => COLUMNS[f]));
+    if (!hadCreator) fillCreators_(sheet);
+    tasksSheet_.ensured = true;
+  }
   return sheet;
+}
+
+// Geçmiş sayfası sırayla okunur: görev numarası -> oluşturan kişi (sonradan değişen adlar da izlenir)
+function creatorsFromLog_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_LOG);
+  const by = {};
+  if (!sheet || sheet.getLastRow() < 2) return by;
+  sheet.getRange(2, 1, sheet.getLastRow() - 1, 5).getValues().forEach((r) => {
+    const detail = String(r[4]);
+    if (r[3] === "Oluşturuldu") by[r[2]] = String(r[1]);
+    else if (r[3] === "Kişi güncellendi" && detail.indexOf(" → ") > 0) {
+      const p = detail.split(" → ");
+      Object.keys(by).forEach((id) => { if (by[id] === p[0]) by[id] = p[1]; });
+    }
+  });
+  return by;
+}
+
+// Oluşturan sütunu yeni eklendiyse önceki görevler Geçmiş sayfasından doldurulur
+function fillCreators_(sheet) {
+  const by = creatorsFromLog_(), map = headerMap_(sheet);
+  sheet.getDataRange().getValues().forEach((r, i) => {
+    const name = by[r[map.id]];
+    if (i > 0 && name) sheet.getRange(i + 1, map.createdBy + 1).setValue(safeText_(name));
+  });
 }
 
 // Kullanıcı metni hücrede formül, sayı ya da tarihe dönüşmesin ("=...", "+90...", "0532...", "12.05")
@@ -492,7 +547,7 @@ function readAll_() {
         return o;
       });
   }
-  return { tasks: tasks, units: units, unitInfo: unitInfo.map((u) => ({ name: u.name, email: u.email })), subs: subs };
+  return { tasks: tasks, units: units, unitInfo: unitInfo.map((u) => ({ name: u.name, email: u.email })), subs: subs, types: readTypes_() };
 }
 
 // ---- Ekip ----------------------------------------------------------------
@@ -555,6 +610,7 @@ function saveUnit_(oldName, unit, actor) {
       const tv = ts.getDataRange().getValues();
       tv.forEach((r, i) => {
         if (i > 0 && String(r[tm.unit]) === oldName) { ts.getRange(i + 1, tm.unit + 1).setValue(name); renamed++; }
+        if (i > 0 && String(r[tm.createdBy]) === oldName) ts.getRange(i + 1, tm.createdBy + 1).setValue(name);
       });
     }
   } else {
@@ -598,10 +654,8 @@ function findSubRow_(sheet, map, id) {
 function addSub_(sub, actor) {
   const title = String((sub && sub.title) || "").trim();
   if (!title) throw new Error("Alt iş tanımı boş olamaz.");
-  const ts = tasksSheet_();
-  const tm = headerMap_(ts);
-  const taskIds = ts.getRange(1, tm.id + 1, Math.max(ts.getLastRow(), 1), 1).getValues().map((r) => String(r[0]));
-  if (taskIds.indexOf(String(sub.taskId)) < 1) throw new Error(sub.taskId + " numaralı görev bulunamadı.");
+  needTask_(sub.taskId, actor, "owner");
+  if (sub.done) needTask_(sub.taskId, actor, "done");
 
   const sheet = subsSheet_();
   const map = subMap_(sheet);
@@ -624,8 +678,9 @@ function updateSub_(sub, actor) {
   const map = subMap_(sheet);
   const row = findSubRow_(sheet, map, sub.id);
   if (row < 0) throw new Error(sub.id + " numaralı alt iş bulunamadı.");
+  const access = needTask_(sheet.getRange(row, map.taskId + 1).getValue(), actor, "done");
   const wasDone = sheet.getRange(row, map.done + 1).getValue() === true;
-  writeFields_(sheet, row, map, sub, ["id", "taskId"]);
+  writeFields_(sheet, row, map, sub, access === "owner" ? ["id", "taskId"] : ["id", "taskId", "title", "due"]);
   if (wasDone !== !!sub.done) log_(actor, sub.id, sub.done ? "Alt iş tamamlandı" : "Alt iş yeniden açıldı", sub.title);
   return sub;
 }
@@ -635,13 +690,15 @@ function deleteSub_(id, actor) {
   const map = subMap_(sheet);
   const row = findSubRow_(sheet, map, id);
   if (row < 0) throw new Error(id + " numaralı alt iş bulunamadı.");
+  needTask_(sheet.getRange(row, map.taskId + 1).getValue(), actor, "owner");
   const title = sheet.getRange(row, map.title + 1).getValue();
   sheet.deleteRow(row);
   log_(actor, id, "Alt iş silindi", title);
   return id;
 }
 
-function addTask_(task, actor) {
+function addTask_(task, actor, creator) {
+  checkDone_(null, task, actor);
   const sheet = tasksSheet_();
   const map = headerMap_(sheet);
   const values = sheet.getDataRange().getValues();
@@ -653,9 +710,12 @@ function addTask_(task, actor) {
     const n = parseInt(String(r[map.id]).replace(/\D/g, ""), 10);
     if (!isNaN(n) && n > max) max = n;
   });
+  // Silinen görevin numarası yeniden kullanılmaz; yoksa yeni görev eskisinin geçmişini gösterir
+  Object.keys(creatorsFromLog_()).forEach((id) => { max = Math.max(max, parseInt(id.replace(/\D/g, ""), 10) || 0); });
 
   const saved = Object.assign({}, task, {
-    id: ID_PREFIX + ("000" + (max + 1)).slice(-4), updatedAt: new Date().toISOString(), updatedBy: actor
+    id: ID_PREFIX + ("000" + (max + 1)).slice(-4), updatedAt: new Date().toISOString(), updatedBy: actor,
+    createdBy: creator || actor
   });
   writeFields_(sheet, lastUsed + 1, map, saved);
   log_(actor, saved.id, "Oluşturuldu", saved.title + " → " + saved.unit);
@@ -679,9 +739,21 @@ function updateTask_(task, base, actor) {
     throw new Error("CONFLICT|" + (old.updatedBy || "Başka biri") + "|" + (old.updatedAt || ""));
   }
 
-  const saved = Object.assign({}, task, { id: old.id, updatedAt: new Date().toISOString(), updatedBy: actor });
+  const access = taskAccess_(old.createdBy, old.unit, actor);
+  if (!access) throw new Error(accessText_(old.createdBy));
+  const stamp = { id: old.id, updatedAt: new Date().toISOString(), updatedBy: actor, createdBy: old.createdBy || "" };
+  let saved, skip = ["id", "createdBy"];
+  if (access === "owner") saved = Object.assign({}, task, stamp);
+  else {
+    saved = Object.assign({}, old);
+    WORK_FIELDS.forEach((f) => { if (f in task) saved[f] = task[f]; });
+    Object.assign(saved, stamp);
+    skip = Object.keys(map).filter((f) => WORK_FIELDS.concat("updatedAt", "updatedBy").indexOf(f) < 0);
+  }
+  checkDone_(old, saved, actor);
+  if (isDone_(old) && isDone_(saved) && String(old.unit).trim() !== actor) saved.doneDate = old.doneDate;
   // Yalnızca uygulamanın yönettiği sütunlara yazılır; diğer sütunlar (ör. formüller) korunur.
-  writeFields_(sheet, idx + 1, map, saved, ["id"]);
+  writeFields_(sheet, idx + 1, map, saved, skip);
 
   const changes = Object.keys(FIELD_LABELS)
     .filter((f) => f in map && String(old[f] || "") !== String(saved[f] || ""))
@@ -693,12 +765,65 @@ function updateTask_(task, base, actor) {
     const due = shiftByRepeat_(saved.due || saved.doneDate, saved.repeat);
     const exists = readAll_().tasks.some((t) => t.id !== saved.id && t.title === saved.title && t.unit === saved.unit && t.due === due);
     if (!exists) {
-      saved.spawned = addTask_(Object.assign({}, task, {
+      saved.spawned = addTask_(Object.assign({}, saved, {
         assigned: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"), due: due, status: STATUSES[0], done: false, doneDate: ""
-      }), actor);
+      }), actor, saved.createdBy);
     }
   }
   return saved;
+}
+
+// Yetki: görevi açan her şeyi değiştirir ("owner"), ama tamamlamayı ve alt iş işaretlemeyi yalnızca görevli yapar.
+// Görevli yalnızca WORK_FIELDS alanlarını ve alt işlerin
+// tamamlanmasını değiştirir ("work"). Diğerleri görür ve yorum yazar (""). Açanı kayıtlı olmayan ya da ekipten
+// ayrılmış görevler sahipsizdir ve kilitli kalmasın diye herkes düzenleyebilir.
+const WORK_FIELDS = ["status", "done", "doneDate", "note"];
+
+function taskAccess_(creator, unit, actor) {
+  creator = String(creator || "").trim();
+  if (creator === actor || !creator || !readUnits_().some((u) => u.name === creator)) return "owner";
+  return String(unit).trim() === actor ? "work" : "";
+}
+
+function isDone_(t) { return t.done === true || t.status === "Tamamlandı"; }
+
+// old boşsa yeni görevdir. Açan kişi tamamlanmış görevi yeniden açabilir.
+function checkDone_(old, next, actor) {
+  if (isDone_(next) && !(old && isDone_(old)) && String(next.unit).trim() !== actor) {
+    throw new Error("Görevi yalnızca görevlendirilen kişi (" + next.unit + ") tamamlayabilir.");
+  }
+}
+
+function needTask_(taskId, actor, level) {
+  const sheet = tasksSheet_();
+  const map = headerMap_(sheet);
+  const r = sheet.getDataRange().getValues().find((x, i) => i > 0 && String(x[map.id]) === String(taskId));
+  if (!r) throw new Error(taskId + " numaralı görev bulunamadı.");
+  const access = taskAccess_(r[map.createdBy], r[map.unit], actor);
+  if (level === "done" && String(r[map.unit]).trim() !== actor) throw new Error("Alt işi yalnızca görevlendirilen kişi (" + r[map.unit] + ") tamamlayabilir.");
+  if (!access || (level === "owner" && access !== "owner")) throw new Error(accessText_(r[map.createdBy]));
+  return access;
+}
+
+function accessText_(creator) { return "Bu görevi yalnızca açan kişi (" + creator + ") düzenleyebilir."; }
+
+// Görevi yalnızca oluşturan silebilir. Alt işleri de silinir, Geçmiş kayıtları kalır.
+function deleteTask_(id, actor) {
+  const sheet = tasksSheet_();
+  const map = headerMap_(sheet);
+  const values = sheet.getDataRange().getValues();
+  const idx = values.findIndex((r, i) => i > 0 && String(r[map.id]) === String(id));
+  if (idx < 0) throw new Error(id + " numaralı görev bulunamadı. Daha önce silinmiş olabilir, sayfayı yenileyin.");
+  const creator = String(values[idx][map.createdBy] || "").trim();
+  if (creator !== actor) throw new Error(creator ? "Bu görevi yalnızca oluşturan kişi (" + creator + ") silebilir." : "Bu görevi kimin oluşturduğu kayıtlı değil, silinemez. Durumunu İptal yapabilirsiniz.");
+
+  const subs = subsSheet_();
+  const sm = subMap_(subs);
+  const rows = subs.getDataRange().getValues();
+  for (let i = rows.length - 1; i > 0; i--) if (String(rows[i][sm.taskId]) === String(id)) subs.deleteRow(i + 1);
+  sheet.deleteRow(idx + 1);
+  log_(actor, id, "Görev silindi", values[idx][map.title] + " → " + values[idx][map.unit]);
+  return id;
 }
 
 // Ay sonu taşmaz: 31 Ocak + 1 ay = 28/29 Şubat
@@ -710,6 +835,85 @@ function shiftByRepeat_(iso, repeat) {
   const n = repeat === "Aylık" ? 1 : repeat === "Yıllık" ? 12 : 0;
   const last = new Date(Date.UTC(p[0], p[1] + n, 0)).getUTCDate();
   return out(new Date(Date.UTC(p[0], p[1] - 1 + n, Math.min(p[2], last))));
+}
+
+// ---- İş türleri ------------------------------------------------------------------
+
+// Sayfa yoksa oluşturup varsayılan türleri yazar; Görevler sayfasındaki açılır liste buradan beslenir.
+function typesSheet_() {
+  const headers = Object.values(TYPE_COLUMNS);
+  const sheet = ensureSheet_(SHEET_TYPES, headers);
+  if (sheet.getLastRow() < 2) {
+    sheet.getRange(2, 1, DEFAULT_TYPES.length, headers.length).setValues(DEFAULT_TYPES.map(typeCells_));
+    sheet.setColumnWidth(1, 200);
+    sheet.setColumnWidth(3, 420);
+    const tasks = tasksSheet_();
+    tasks.getRange(2, headerMap_(tasks).type + 1, MAX_ROWS - 1, 1).setDataValidation(
+      SpreadsheetApp.newDataValidation().requireValueInRange(sheet.getRange("A2:A200"), true).setAllowInvalid(true).build());
+  }
+  return sheet;
+}
+
+function typeMap_(sheet) { return columnsMap_(sheet, TYPE_COLUMNS, ["name", "visit", "list"]); }
+function typeCells_(t) { return [safeText_(t.name), t.visit ? "Evet" : "", safeText_(t.list.join("\n"))]; }
+
+function readTypes_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_TYPES);
+  if (!sheet || sheet.getLastRow() < 2) return DEFAULT_TYPES;
+  const map = typeMap_(sheet);
+  return sheet.getDataRange().getValues().slice(1)
+    .map((r) => ({
+      name: String(r[map.name]).trim(),
+      visit: r[map.visit] === true || normalize_(r[map.visit]) === "evet",
+      list: String(r[map.list]).split("\n").map((x) => x.trim()).filter(Boolean)
+    }))
+    .filter((t) => t.name);
+}
+
+function saveType_(oldName, type, actor) {
+  type = type || {};
+  const saved = {
+    name: String(type.name || "").trim().slice(0, 60),
+    visit: type.visit === true,
+    list: (Array.isArray(type.list) ? type.list : []).map((x) => String(x).trim().slice(0, 300)).filter(Boolean).slice(0, 50)
+  };
+  if (!saved.name) throw new Error("İş türünün adı boş olamaz.");
+  const sheet = typesSheet_();
+  const map = typeMap_(sheet);
+  const own = oldName ? findUnitRow_(sheet, map, oldName) : -1;
+  if (oldName && own < 0) throw new Error("\"" + oldName + "\" bulunamadı. Başka biri değiştirmiş olabilir, sayfayı yenileyin.");
+  const clash = findUnitRow_(sheet, map, saved.name);
+  if (clash > 0 && clash !== own) throw new Error("\"" + saved.name + "\" adında bir iş türü zaten var.");
+
+  const row = own > 0 ? own : lastUsedRow_(sheet.getDataRange().getValues(), (r) => !String(r[map.name] || "").trim()) + 1;
+  const cells = typeCells_(saved);
+  Object.keys(TYPE_COLUMNS).forEach((f, i) => sheet.getRange(row, map[f] + 1).setValue(cells[i]));
+
+  // Ad değiştiyse bu türdeki görevler de yeni ada taşınır
+  let renamed = 0;
+  if (oldName && oldName !== saved.name) {
+    const ts = tasksSheet_();
+    const tm = headerMap_(ts);
+    ts.getDataRange().getValues().forEach((r, i) => {
+      if (i > 0 && String(r[tm.type]) === oldName) { ts.getRange(i + 1, tm.type + 1).setValue(safeText_(saved.name)); renamed++; }
+    });
+  }
+  log_(actor, "", oldName ? "İş türü güncellendi" : "İş türü eklendi", oldName && oldName !== saved.name ? oldName + " → " + saved.name : saved.name);
+  return { type: saved, renamed: renamed };
+}
+
+function deleteType_(name, actor) {
+  const ts = tasksSheet_();
+  const tm = headerMap_(ts);
+  const n = ts.getDataRange().getValues().slice(1).filter((r) => !isEmptyRow_(r, tm) && String(r[tm.type]) === name).length;
+  if (n > 0) throw new Error("\"" + name + "\" türünde " + n + " iş var. Önce bu işlerin türünü değiştirin.");
+  const sheet = typesSheet_();
+  const row = findUnitRow_(sheet, typeMap_(sheet), name);
+  if (row < 0) throw new Error("\"" + name + "\" bulunamadı.");
+  if (readTypes_().length < 2) throw new Error("En az bir iş türü kalmalı.");
+  sheet.deleteRow(row);
+  log_(actor, "", "İş türü silindi", name);
+  return name;
 }
 
 // ---- Küçük yardımcılar -----------------------------------------------------------

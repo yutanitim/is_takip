@@ -2,7 +2,7 @@
   "use strict";
 
   const cfg = window.APP_CONFIG;
-  const { SheetsStore, DemoStore, todayIso } = window.IsTakip;
+  const { SheetsStore, DemoStore, todayIso, defaultTypes } = window.IsTakip;
   const $ = (sel) => document.querySelector(sel);
 
   const state = {
@@ -10,6 +10,7 @@
     me: { name: "" },
     tasks: [],
     units: [],
+    types: [],
     sort: { key: "due", desc: false },
     view: "list",
     editingId: null,
@@ -96,7 +97,9 @@
     return t.due === today && !!dl && dl < nowHm();
   }
 
-  function isVisit(type) { return cfg.visitTypes.includes(type); }
+  function typeInfo(name) { return state.types.find((x) => x.name === name); }
+  function typeNames() { return state.types.map((x) => x.name); }
+  function isVisit(type) { return !!(typeInfo(type) || {}).visit; }
 
   // Okul, yer ve öğrenci sayısı tek satırda
   function visitHtml(t) {
@@ -195,6 +198,15 @@
     return `<span class="pill st-${esc(String(s).replace(/\s/g, ""))}">${esc(s)}</span>`;
   }
 
+  // ---- Yetki: görevi açan düzenler, görevli tamamlar, diğerleri görür (Kod.gs aynı kuralı uygular) ----
+
+  function canEdit(t) { return !t.createdBy || t.createdBy === state.me.name || !state.units.includes(t.createdBy); }
+  function canWork(t) { return canEdit(t) || t.unit === state.me.name; }
+  function canDone(t) { return t.unit === state.me.name; }
+  // Tamamlamayı yalnızca görevli yapar; açan kişi tamamlanmış görevi yeniden açabilir
+  function tickAttr(t) { return `${t.done ? "checked" : ""}${canDone(t) || (t.done && canEdit(t)) ? "" : ` disabled title="Yalnızca görevlendirilen kişi tamamlayabilir"`}`; }
+  function openLabel(t) { return canWork(t) ? "Düzenle" : "Görüntüle"; }
+
   // ---- Alt iş yardımcıları --------------------------------------------------
 
   function subNum(x) { return parseInt(String(x.id).split(".").pop(), 10) || 0; }
@@ -223,7 +235,7 @@
   function subItemHtml(x, opts) {
     opts = opts || {};
     return `<li class="${x.done ? "done" : ""}" data-sub="${esc(x.id || "")}"${opts.pending != null ? ` data-pending="${opts.pending}"` : ""}>
-      <input class="tick" type="checkbox" data-action="sub-toggle" ${x.done ? "checked" : ""} aria-label="Alt iş tamamlandı">
+      <input class="tick" type="checkbox" data-action="sub-toggle" ${x.done ? "checked" : ""}${opts.locked ? " disabled" : ""} aria-label="Alt iş tamamlandı">
       <span class="sub-title">${esc(x.title)}</span>
       ${x.due ? `<span class="due-rel ${subDueCls(x)}">${fmtDate(x.due)}</span>` : "<span></span>"}
       ${opts.deletable ? '<button type="button" class="sub-del" data-action="sub-delete" title="Alt işi sil" aria-label="Alt işi sil">×</button>' : "<span></span>"}
@@ -448,20 +460,20 @@
       const open = state.features.subtasks && state.expanded.has(t.id) && subsOf(t.id).length;
       return `
       <tr class="${t.done ? "is-done" : ""} ${isLate(t) ? "is-late" : ""}" data-id="${esc(t.id)}">
-        <td class="c-done"><input class="tick" type="checkbox" data-action="toggle" ${t.done ? "checked" : ""} aria-label="${esc(t.id)} tamamlandı"></td>
+        <td class="c-done"><input class="tick" type="checkbox" data-action="toggle" ${tickAttr(t)} aria-label="${esc(t.id)} tamamlandı"></td>
         <td class="t-id">${esc(t.id)}</td>
         <td class="c-title"><div class="t-title">${esc(t.title)}${linkHtml(t)}${repeatHtml(t)}</div>${visitHtml(t)}${t.note ? `<div class="t-note">${esc(t.note)}</div>` : ""}${subProgressHtml(t, true)}</td>
         <td><span class="unit-cell">${avatar(t.unit, true)}${esc(t.unit)}</span></td>
         <td>${prioHtml(t.priority)}</td>
         <td>${dueHtml(t)}</td>
         <td>${statusHtml(t.status)}</td>
-        <td class="c-act"><button class="btn small ghost" data-action="edit">Düzenle</button></td>
+        <td class="c-act"><button class="btn small ghost" data-action="edit">${openLabel(t)}</button></td>
       </tr>${open ? `
       <tr class="sub-row" data-parent="${esc(t.id)}">
         <td class="c-done"></td>
         <td colspan="7">
-          <ul class="sub-list">${subsOf(t.id).map((x) => subItemHtml(x)).join("")}</ul>
-          <form class="sub-inline" data-task="${esc(t.id)}">
+          <ul class="sub-list">${subsOf(t.id).map((x) => subItemHtml(x, { locked: !canDone(t) })).join("")}</ul>
+          <form class="sub-inline" data-task="${esc(t.id)}"${canEdit(t) ? "" : " hidden"}>
             <input name="title" type="text" placeholder="Yeni alt iş ekle…" aria-label="Yeni alt iş">
             <button type="submit" class="btn small">Ekle</button>
           </form>
@@ -483,9 +495,9 @@
         <div class="col-head">${statusHtml(s)}<span class="n">${items.length}</span></div>
         ${items.map((t) => {
           const info = dueInfo(t);
-          return `<article class="card ${t.done ? "is-done" : ""} ${isLate(t) ? "is-late" : ""}" draggable="true" data-id="${esc(t.id)}">
+          return `<article class="card ${t.done ? "is-done" : ""} ${isLate(t) ? "is-late" : ""}" draggable="${canWork(t)}" data-id="${esc(t.id)}">
             <div class="card-top">
-              <input class="tick" type="checkbox" data-action="toggle" ${t.done ? "checked" : ""} aria-label="${esc(t.id)} tamamlandı">
+              <input class="tick" type="checkbox" data-action="toggle" ${tickAttr(t)} aria-label="${esc(t.id)} tamamlandı">
               <div class="card-title">${esc(t.title)}${linkHtml(t)}${repeatHtml(t)}${subProgressHtml(t, false) ? `<div>${subProgressHtml(t, false)}</div>` : ""}</div>
             </div>
             ${visitHtml(t)}
@@ -498,8 +510,8 @@
               ${info ? `<span class="due-rel ${info.cls}">${info.text}</span>` : ""}
             </div>
             <label class="card-move">Taşı:
-              <select data-action="move" aria-label="${esc(t.id)} durumunu değiştir">
-                ${cfg.statuses.map((x) => `<option${x === t.status ? " selected" : ""}>${esc(x)}</option>`).join("")}
+              <select data-action="move"${canWork(t) ? "" : " disabled"} aria-label="${esc(t.id)} durumunu değiştir">
+                ${cfg.statuses.map((x) => `<option${x === t.status ? " selected" : ""}${x === "Tamamlandı" && !t.done && !canDone(t) ? " disabled" : ""}>${esc(x)}</option>`).join("")}
               </select>
             </label>
           </article>`;
@@ -579,7 +591,7 @@
         (t.done ? `<br>Bitti: ${fmtDate(t.doneDate) || "—"}` : "") + (dueInfo(t) ? `<br>${dueInfo(t).text}` : "");
       const overHtml = over ? `<span class="g-over" style="left:${left + w + 2}px;width:${Math.max(daysBetween(end, over) * day - 2, 3)}px"></span>` : "";
       const subs = state.features.subtasks ? subsOf(t.id).filter((s) => s.due && s.due >= min && s.due <= max) : [];
-      const subHtml = subs.map((s) => `<span class="g-sub${s.done ? " done" : ""}" style="left:${x(s.due) + day / 2 - 5}px" data-tip="${esc(`<b>${s.id}</b> ${s.title}<br>${fmtDate(s.due)}${s.done ? " · bitti" : ""}`)}"></span>`).join("");
+      const subHtml = subs.map((s) => `<span class="g-sub${s.done ? " done" : ""}" style="left:${x(s.due) + day / 2 - 5}px" data-tip="${esc(`<b>${esc(s.id)}</b> ${esc(s.title)}<br>${fmtDate(s.due)}${s.done ? " · bitti" : ""}`)}"></span>`).join("");
       return `<div class="g-row${t.done ? " is-done" : ""}" data-id="${esc(t.id)}">
         <div class="g-label">${avatar(t.unit, true)}<span class="g-title">${esc(t.title)}</span></div>
         <div class="g-track"><span class="g-bar ${b}" style="left:${left}px;width:${w}px" data-tip="${esc(tip)}"></span>${overHtml}${subHtml}</div>
@@ -605,7 +617,7 @@
     const info = dueInfo(t);
     const tr = timeRange(t);
     return `<div class="ag-item ${t.done ? "is-done" : ""} ${isLate(t) ? "is-late" : ""}" data-id="${esc(t.id)}">
-      <input class="tick" type="checkbox" data-action="toggle" ${t.done ? "checked" : ""} aria-label="${esc(t.title)} tamamlandı">
+      <input class="tick" type="checkbox" data-action="toggle" ${tickAttr(t)} aria-label="${esc(t.title)} tamamlandı">
       <div class="ag-main">
         <div class="ag-title">${esc(t.title)}${linkHtml(t)}</div>
         <div class="ag-meta">
@@ -615,13 +627,13 @@
           ${info ? `<span class="due-rel ${info.cls}">${info.text}</span>` : ""}
         </div>
       </div>
-      <button type="button" class="btn small ghost" data-action="edit">Düzenle</button>
+      <button type="button" class="btn small ghost" data-action="edit">${openLabel(t)}</button>
     </div>`;
   }
 
   function agendaSubHtml(x) {
     const parent = state.tasks.find((t) => t.id === x.taskId);
-    return `<ul class="sub-list ag-subs">${subItemHtml(x).replace("</li>", `<span class="ag-parent">${esc(parent ? parent.title : x.taskId)}</span></li>`)}</ul>`;
+    return `<ul class="sub-list ag-subs">${subItemHtml(x, { locked: !!parent && !canDone(parent) }).replace("</li>", `<span class="ag-parent">${esc(parent ? parent.title : x.taskId)}</span></li>`)}</ul>`;
   }
 
   function dayLabel(iso) {
@@ -818,14 +830,14 @@
   function render() {
     fillSelect($("#unitFilter"), state.units, "Tüm ekip");
     fillSelect($("#statusFilter"), cfg.statuses, "Tüm durumlar");
-    fillSelect($("#typeFilter"), cfg.types, "Tüm iş türleri");
+    fillSelect($("#typeFilter"), typeNames(), "Tüm iş türleri");
     if (!state.filtersReady) { state.filtersReady = true; $("#unitFilter").value = ""; }
     if (state.urlFilters) {
       const f = state.urlFilters;
       state.urlFilters = null;
       if (state.units.includes(f.unit)) $("#unitFilter").value = f.unit;
       if (cfg.statuses.includes(f.status)) $("#statusFilter").value = f.status;
-      if (cfg.types.includes(f.type)) $("#typeFilter").value = f.type;
+      if (typeInfo(f.type)) $("#typeFilter").value = f.type;
       $("#search").value = f.q;
       $("#overdueOnly").checked = f.overdue;
       $("#hideDone").checked = f.hideDone;
@@ -848,11 +860,13 @@
       state.loadedAt = Date.now();
       state.tasks = data.tasks;
       state.units = data.units;
+      state.types = data.types || defaultTypes(cfg);
       state.unitInfo = data.unitInfo;
       state.me = data.me;
       state.subs = data.subs || [];
       state.features = state.store.features || {};
       $("#unitsBtn").hidden = !state.features.units;
+      $("#typesBtn").hidden = !data.types; // E-Tablodaki kod eski sürümse düzenleme kapalıdır
       document.querySelectorAll("[data-feature]").forEach((el) => { el.hidden = !state.features[el.dataset.feature]; });
       $("#userName").textContent = state.me.name;
       renderDemoUsers();
@@ -928,7 +942,8 @@
 
   async function moveTo(id, status) {
     const t = state.tasks.find((x) => x.id === id);
-    if (!t || t.status === status) return;
+    if (!t || t.status === status || !canWork(t)) return;
+    if (status === "Tamamlandı" && !canDone(t)) { toast(`Görevi yalnızca görevlendirilen kişi (${t.unit}) tamamlayabilir.`, true); return; }
     await saveTask(withStatus(t, status), false);
   }
 
@@ -985,10 +1000,12 @@
     sec.hidden = !state.features.subtasks;
     if (sec.hidden || !$("#taskDialog").open) return;
     const list = state.editingId ? subsOf(state.editingId) : state.pendingSubs;
-    const preset = presetItems();
+    const base = state.editingId ? state.dialogBase : null, own = !base || canEdit(base);
+    const preset = own ? presetItems() : [];
+    sec.querySelector(".sub-add-row").hidden = !own;
     $("#presetBtn").hidden = !preset.length;
     $("#subsList").innerHTML = list.map((x, i) =>
-      subItemHtml(x, { deletable: true, pending: state.editingId ? null : i })).join("") ||
+      subItemHtml(x, { deletable: own, locked: base ? !canDone(base) : $("#taskForm").unit.value !== state.me.name, pending: state.editingId ? null : i })).join("") ||
       `<li class="sub-empty">Henüz alt iş yok.</li>`;
     const d = list.filter((x) => x.done).length;
     $("#subsCount").textContent = list.length ? `${d}/${list.length} tamamlandı` : "";
@@ -997,7 +1014,7 @@
   // Seçili iş türünün hazır listesinden henüz eklenmemiş olanlar
   function presetItems() {
     const have = (state.editingId ? subsOf(state.editingId) : state.pendingSubs).map((x) => x.title);
-    return (cfg.checklists[$("#taskForm").type.value] || []).filter((title) => !have.includes(title));
+    return ((typeInfo($("#taskForm").type.value) || {}).list || []).filter((title) => !have.includes(title));
   }
 
   async function addPreset() {
@@ -1133,7 +1150,7 @@
       if (oldName) {
         const i = state.unitInfo.findIndex((u) => u.name === oldName);
         state.unitInfo[i] = r.unit;
-        if (oldName !== r.unit.name) state.tasks.forEach((t) => { if (t.unit === oldName) t.unit = r.unit.name; });
+        if (oldName !== r.unit.name) state.tasks.forEach((t) => { if (t.unit === oldName) t.unit = r.unit.name; if (t.createdBy === oldName) t.createdBy = r.unit.name; });
       } else {
         state.unitInfo.push(r.unit);
       }
@@ -1179,6 +1196,99 @@
     }
   }
 
+  // ---- İş türleri ---------------------------------------------------------------
+
+  function typesError(msg) {
+    $("#typesError").textContent = msg || "";
+    $("#typesError").hidden = !msg;
+  }
+
+  function renderTypes() {
+    $("#typesBody").innerHTML = state.types.map((x) => {
+      const n = state.tasks.filter((t) => t.type === x.name).length;
+      return `<tr class="${state.typeEdit === x.name ? "editing" : ""}" data-type="${esc(x.name)}">
+        <td>${esc(x.name)}</td>
+        <td>${x.visit ? "Okul alanları" : '<span class="muted">—</span>'}${x.list.length ? ` · ${x.list.length} hazır alt iş` : ""}</td>
+        <td class="num">${n}</td>
+        <td class="acts">
+          <button type="button" class="btn small ghost" data-action="type-edit">Düzenle</button>
+          <button type="button" class="btn small ghost danger" data-action="type-delete"${n ? ` disabled title="Bu türde ${n} iş var"` : ""}>Sil</button>
+        </td>
+      </tr>`;
+    }).join("");
+  }
+
+  // name boşsa form yeni tür içindir
+  function fillTypeForm(name) {
+    const x = name ? typeInfo(name) : null;
+    state.typeEdit = x ? x.name : null;
+    $("#typeName").value = x ? x.name : "";
+    $("#typeVisit").checked = !!x && x.visit;
+    $("#typeList").value = x ? x.list.join("\n") : "";
+    $("#typeFormTitle").textContent = x ? `"${x.name}" türünü düzenle` : "Yeni iş türü ekle";
+    $("#typeSubmit").textContent = x ? "Değişiklikleri kaydet" : "Türü ekle";
+    $("#typeCancelEdit").hidden = !x;
+    typesError("");
+    renderTypes();
+  }
+
+  async function submitType(ev) {
+    ev.preventDefault();
+    typesError("");
+    const type = {
+      name: $("#typeName").value.trim(), visit: $("#typeVisit").checked,
+      list: $("#typeList").value.split("\n").map((x) => x.trim()).filter(Boolean)
+    };
+    if (!type.name) { typesError("İş türünün adını yazın."); return; }
+    const oldName = state.typeEdit;
+    const btn = $("#typeSubmit");
+    btn.disabled = true;
+    try {
+      const r = await state.store.saveType(oldName, type);
+      if (oldName) {
+        state.types[state.types.findIndex((x) => x.name === oldName)] = r.type;
+        const filtered = $("#typeFilter").value === oldName;
+        state.tasks.forEach((t) => { if (t.type === oldName) t.type = r.type.name; });
+        fillSelect($("#typeFilter"), typeNames(), "Tüm iş türleri");
+        if (filtered) $("#typeFilter").value = r.type.name;
+      } else state.types.push(r.type);
+      toast(oldName
+        ? (r.renamed ? `İş türü güncellendi, ${r.renamed} iş yeni ada taşındı` : "İş türü güncellendi")
+        : `"${r.type.name}" eklendi`);
+      fillTypeForm("");
+      render();
+    } catch (e) {
+      if (!sessionEnded(e)) typesError(e.message || String(e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function onTypesClick(e) {
+    const btn = e.target.closest("button[data-action]");
+    const row = e.target.closest("tr[data-type]");
+    if (!btn || !row) return;
+    const name = row.dataset.type;
+    if (btn.dataset.action === "type-edit") { fillTypeForm(name); $("#typeName").focus(); return; }
+    if (!btn.classList.contains("confirm")) {
+      btn.classList.add("confirm");
+      btn.textContent = "Emin misiniz?";
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await state.store.deleteType(name);
+      state.types = state.types.filter((x) => x.name !== name);
+      toast(`"${name}" silindi`);
+      if (state.typeEdit === name) fillTypeForm(""); else renderTypes();
+      render();
+    } catch (err) {
+      if (sessionEnded(err)) return;
+      renderTypes();
+      typesError(err.message || String(err));
+    }
+  }
+
   // ---- Form -------------------------------------------------------------------
 
   const FORM_FIELDS = ["type", "school", "place", "count", "contact", "title", "unit", "priority", "assigned", "due", "startTime", "endTime", "status", "doneDate", "note", "repeat", "link"];
@@ -1202,12 +1312,13 @@
     state.editingId = task ? task.id : null;
     $("#dialogTitle").textContent = task ? `${task.id} numaralı görev` : "Yeni görev";
     state.autoTitle = "";
-    fillSelect(form.type, cfg.types);
+    // Listede olmayan bir tür (ör. E-Tabloda elle yazılmış) kaydederken kaybolmasın
+    fillSelect(form.type, task && task.type && !typeInfo(task.type) ? [...typeNames(), task.type] : typeNames());
     fillSelect(form.unit, state.units);
     fillSelect(form.priority, cfg.priorities);
     fillSelect(form.status, cfg.statuses);
     const t = task || {
-      title: "", type: $("#typeFilter").value || cfg.types[0],
+      title: "", type: $("#typeFilter").value || typeNames()[0],
       unit: $("#unitFilter").value || state.me.name, priority: "Orta",
       assigned: todayIso(), due: due || "", status: cfg.statuses[0], doneDate: "", note: "", repeat: "", link: ""
     };
@@ -1217,10 +1328,61 @@
     state.pendingSubs = [];
     $("#subTitle").value = "";
     $("#subDue").value = "";
+    // Görevi yalnızca oluşturan silebilir (sunucu da denetler). E-Tablodaki kod eski sürümse createdBy gelmez.
+    const mine = !!t.createdBy && t.createdBy === state.me.name;
+    const edit = !task || canEdit(task), work = !task || canWork(task);
+    for (const f of FORM_FIELDS) form[f].disabled = !(edit || (work && ["status", "doneDate", "note"].includes(f)));
+    updateDoneControls();
+    form.querySelector("[type=submit]").hidden = !work;
+    form.querySelector("[data-action=cancel]").textContent = work ? "Vazgeç" : "Kapat";
+    resetDeleteBtn();
+    $("#deleteTaskBtn").hidden = !task || !mine;
+    $("#creatorNote").hidden = !t.createdBy;
+    $("#creatorNote").textContent = mine ? "Bu görevi siz açtınız." + (canDone(t) ? "" : ` Tamamlamayı görevli (${t.unit}) yapar.`)
+      : edit ? `Açan: ${t.createdBy} (artık ekipte değil). Görevi herkes düzenleyebilir.`
+      : `Açan: ${t.createdBy}. ` + (work ? "Size atandığı için durumu ve notu güncelleyebilir, görevi tamamlayabilirsiniz." : "Yalnızca açan kişi düzenleyebilir, siz yorum yazabilirsiniz.");
     $("#taskDialog").showModal();
     renderDialogSubs();
     loadHistory();
-    (task ? form.status : form.type).focus();
+    (!work ? $("#commentInput") : task ? form.status : form.type).focus();
+  }
+
+  // "Tamamlandı" yalnızca görev size atanmışsa seçilebilir
+  function updateDoneControls() {
+    const form = $("#taskForm"), base = state.dialogBase, mine = form.unit.value === state.me.name, was = !!base && base.done;
+    [...form.status.options].forEach((o) => { if (o.value === "Tamamlandı") o.disabled = !mine && !was; });
+    if (!mine && !was && form.status.value === "Tamamlandı") form.status.value = base ? base.status : cfg.statuses[0];
+    form.doneDate.disabled = !mine;
+  }
+
+  function resetDeleteBtn() {
+    const btn = $("#deleteTaskBtn");
+    btn.disabled = false;
+    btn.classList.remove("confirm");
+    btn.textContent = "Görevi sil";
+  }
+
+  // İki adımlı silme: ilk tıklama onay ister
+  async function deleteTask() {
+    const btn = $("#deleteTaskBtn"), id = state.editingId;
+    if (!btn.classList.contains("confirm")) {
+      btn.classList.add("confirm");
+      btn.textContent = "Kalıcı olarak silinsin mi?";
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await state.store.deleteTask(id);
+      state.tasks = state.tasks.filter((t) => t.id !== id);
+      state.subs = state.subs.filter((x) => x.taskId !== id);
+      if (state.editingId === id) $("#taskDialog").close();
+      render();
+      toast(`${id} silindi`);
+    } catch (e) {
+      if (sessionEnded(e)) return;
+      resetDeleteBtn();
+      toast(e.message || String(e), true);
+    }
   }
 
   // ---- Yorumlar ve geçmiş -----------------------------------------------------------
@@ -1340,7 +1502,7 @@
     const isNew = !state.editingId;
     const saved = await saveTask(final, isNew, state.dialogBase);
     if (saved && isNew && state.pendingSubs.length) {
-      for (const sub of state.pendingSubs) await addSubFor(saved.id, sub);
+      for (const sub of state.pendingSubs) await addSubFor(saved.id, canDone(saved) ? sub : { ...sub, done: false });
       state.expanded.add(saved.id);
       renderFiltered();
     }
@@ -1350,12 +1512,23 @@
 
   // ---- Olaylar ----------------------------------------------------------------
 
+  // İpucunda yalnızca <b>, <span> ve <br> kalır; öznitelikler ve diğer etiketler atılır, betik çalışmaz
+  function setTip(tip, html) {
+    const copy = (from, to) => from.childNodes.forEach((n) => {
+      if (n.nodeType === 3) to.append(n.data);
+      else if (["B", "SPAN", "BR"].includes(n.nodeName)) { const c = document.createElement(n.nodeName); copy(n, c); to.append(c); }
+      else if (n.nodeType === 1) copy(n, to);
+    });
+    tip.textContent = "";
+    copy(new DOMParser().parseFromString(html, "text/html").body, tip);
+  }
+
   function bindTooltip() {
     const tip = $("#tooltip");
     document.addEventListener("mouseover", (e) => {
       const el = e.target.closest("[data-tip]");
       if (!el) { tip.hidden = true; return; }
-      tip.innerHTML = el.dataset.tip;
+      setTip(tip, el.dataset.tip);
       tip.hidden = false;
     });
     document.addEventListener("mousemove", (e) => {
@@ -1583,6 +1756,7 @@
     $("#commentBtn").addEventListener("click", addComment);
     $("#commentInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addComment(); } });
     $("#newBtn").addEventListener("click", () => openDialog(null));
+    $("#taskForm").unit.addEventListener("change", () => { updateDoneControls(); renderDialogSubs(); });
     $("#taskForm").type.addEventListener("change", () => { updateVisitFields(); suggestTitle(); renderDialogSubs(); });
     $("#taskForm").school.addEventListener("input", suggestTitle);
     $("#presetBtn").addEventListener("click", addPreset);
@@ -1590,12 +1764,18 @@
     $("#subTitle").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addSubFromDialog(); } });
     $("#subsList").addEventListener("click", onDialogSubsClick);
     $("#unitsBtn").addEventListener("click", openUnits);
+    $("#typesBtn").addEventListener("click", () => { fillTypeForm(""); $("#typesDialog").showModal(); });
+    $("#typesBody").addEventListener("click", onTypesClick);
+    $("#typeForm").addEventListener("submit", submitType);
+    $("#typeCancelEdit").addEventListener("click", () => fillTypeForm(""));
+    $("#typesDialog [data-action=close-types]").addEventListener("click", () => $("#typesDialog").close());
     $("#unitsBody").addEventListener("click", onUnitsClick);
     $("#unitForm").addEventListener("submit", submitUnit);
     $("#unitCancelEdit").addEventListener("click", () => { resetUnitForm(); renderUnits(); });
     $("#unitsDialog [data-action=close-units]").addEventListener("click", () => $("#unitsDialog").close());
     $("#taskForm").addEventListener("submit", submitDialog);
     $("#taskForm [data-action=cancel]").addEventListener("click", () => $("#taskDialog").close());
+    $("#deleteTaskBtn").addEventListener("click", deleteTask);
     $("#refreshBtn").addEventListener("click", () => load());
     bindTooltip();
     bindBoardDnD();
@@ -1637,12 +1817,12 @@
   function showLock(message) {
     writeSession("");
     Object.assign(state, {
-      store: null, tasks: [], subs: [], units: [], unitInfo: [], history: [], me: { name: "" },
+      store: null, tasks: [], subs: [], units: [], types: [], unitInfo: [], history: [], me: { name: "" },
       todayShown: false, filtersReady: false, dialogBase: null, editingId: null, pendingSubs: [], expanded: new Set()
     });
     document.querySelectorAll("dialog[open]").forEach((d) => d.close());
     for (const id of ["#taskBody", "#boardView", "#upcoming", "#unitProgress", "#stats", "#statusChart", "#heroGreeting", "#heroSummary",
-      "#heroRing", "#unitsBody", "#subsList", "#histList", "#dayView", "#monthView", "#todayBody", "#ganttView", "#userName"]) $(id).innerHTML = "";
+      "#heroRing", "#unitsBody", "#typesBody", "#subsList", "#histList", "#dayView", "#monthView", "#todayBody", "#ganttView", "#userName"]) $(id).innerHTML = "";
     $("#taskForm").reset();
     $("#search").value = "";
     for (const id of ["#todayBtn", "#refreshBtn", "#lockBtn", "#pwBtn"]) $(id).hidden = true;

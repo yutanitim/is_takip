@@ -11,7 +11,7 @@ window.APP_CONFIG = {
   priorities: ["Yüksek", "Orta", "Düşük"],
   idPrefix: "T-",
 
-  // İş türleri. Listeyi değiştirirseniz Kod.gs içindeki TYPES listesini de değiştirin.
+  // Başlangıçtaki iş türleri. E-Tablo bağlanınca türler oradan gelir ve sayfadaki "İş türleri" penceresinden düzenlenir.
   types: ["Lise karşılama", "Lise ziyareti", "Kampüs turu", "Fuar ve tanıtım günü",
     "Sosyal medya", "Tasarım ve baskı", "Toplantı", "Diğer"],
 

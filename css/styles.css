@@ -517,6 +517,7 @@ dialog textarea { resize: vertical; }
 .units-table .acts { white-space: nowrap; text-align: right; }
 .units-table .muted { color: var(--muted); }
 .btn.confirm { background: var(--critical); color: #fff; border-color: transparent; }
+.head-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .unit-form { margin-top: 18px; padding: 0 !important; }
 .unit-form h3 { font-size: 14px; margin-bottom: 10px; }
 .unit-form .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
