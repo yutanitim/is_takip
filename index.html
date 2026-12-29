@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Tanıtım İş Takip">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon.png" type="image/png" sizes="48x48">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,9 +24,7 @@
     <div class="hero-inner">
       <div class="topbar">
         <div class="brand">
-          <span class="logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </span>
+          <span class="logo"><img src="icons/amblem.png" alt="Yaşar Üniversitesi" width="42" height="42"></span>
           <div>
             <h1>Tanıtım İş Takip</h1>
             <p class="sub">Yaşar Üniversitesi Tanıtım Pazarlama Birimi</p>
@@ -43,6 +41,7 @@
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Yenile
           </button>
+          <button id="mailBtn" class="btn on-hero" hidden title="Günlük özet ve haftalık rapor ayarları">E-posta</button>
           <button id="pwBtn" class="btn on-hero" hidden>Şifre değiştir</button>
           <button id="lockBtn" class="btn on-hero" hidden title="Oturumu kapat">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -165,7 +164,7 @@
           <select id="typeFilter" aria-label="İş türü"></select>
           <select id="statusFilter" aria-label="Durum"></select>
           <label class="chip-toggle"><input id="overdueOnly" type="checkbox"> Sadece gecikenler</label>
-          <label class="chip-toggle"><input id="hideDone" type="checkbox"> Tamamlananları gizle</label>
+          <label class="chip-toggle"><input id="hideDone" type="checkbox" checked> Tamamlananları gizle</label>
           <span id="resultCount" class="result-count"></span>
         </div>
 
@@ -263,6 +262,10 @@
         </label>
       </div>
       <p class="form-help repeat-help" data-feature="repeat">Tekrar eden bir görev tamamlandığında bir sonraki dönemin görevi kendiliğinden oluşturulur.</p>
+      <div id="calRow" class="cal-row" hidden>
+        <button type="button" id="calBtn" class="btn small">Outlook takvimime ekle</button>
+        <span class="form-help">Kayıtlı e-postanıza takvim dosyası gönderilir.</span>
+      </div>
       <section id="subsSection" class="subs-edit" hidden>
         <div class="subs-head">
           <h3>Alt işler</h3>
@@ -292,6 +295,33 @@
         <button type="button" class="btn ghost danger" id="deleteTaskBtn" hidden>Görevi sil</button>
         <span class="spacer"></span>
         <button type="button" class="btn ghost" data-action="cancel">Vazgeç</button>
+        <button type="submit" class="btn primary">Kaydet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="mailDialog">
+    <form id="mailForm" method="dialog">
+      <h2>E-posta ayarları</h2>
+      <p class="form-help">Bu ayarlar bütün ekip için geçerlidir. Google, seçtiğiniz saatten 15 dakika önce ya da sonra gönderebilir.</p>
+      <div class="settings-fields">
+        <label class="chip-toggle"><input id="mailDaily" type="checkbox"> Hafta içi günlük özet: herkese kendi işleri</label>
+        <label>Günlük özet saati
+          <input id="mailDailyTime" type="time" required>
+        </label>
+        <label class="chip-toggle"><input id="mailReport" type="checkbox"> Cuma haftalık rapor: tamamlanan işler, herkese</label>
+        <label>Haftalık rapor saati
+          <input id="mailReportTime" type="time" required>
+        </label>
+      </div>
+      <p id="mailNote" class="form-help"></p>
+      <div class="cal-row">
+        <button type="button" class="btn small" data-test="daily">Özeti şimdi bana gönder</button>
+        <button type="button" class="btn small" data-test="report">Raporu şimdi bana gönder</button>
+      </div>
+      <p id="mailError" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" id="mailCancel">Kapat</button>
         <button type="submit" class="btn primary">Kaydet</button>
       </div>
     </form>

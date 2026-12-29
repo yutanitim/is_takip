@@ -93,6 +93,8 @@ function onOpen() {
     .createMenu("İş Takip")
     .addItem("1. Kurulumu yap", "kurulum")
     .addItem("2. Kişi şifresi belirle", "sifreBelirle")
+    .addItem("3. E-postaları aç", "epostalariAc")
+    .addItem("4. Kullanım kılavuzunu ekibe gönder", "kilavuzGonder")
     .addToUi();
 }
 
@@ -304,7 +306,7 @@ function doPost(e) {
     const me = checkSession_(body.session);
     const actor = me.name;
     if (body.action === "load") {
-      return Object.assign({ ok: true, me: { name: me.name } }, readAll_());
+      return Object.assign({ ok: true, me: { name: me.name }, mail: mailSettings_() }, readAll_());
     }
     if (body.action === "history") return { ok: true, entries: readLog_(body.id) };
 
@@ -324,6 +326,9 @@ function doPost(e) {
         case "unitDelete":
           if (body.name === me.name) throw new Error("Kendi kaydınızı silemezsiniz.");
           return { ok: true, deleted: deleteUnit_(body.name, actor) };
+        case "mailSave": return { ok: true, mail: mailCall_(() => saveMail_(body.mail)) };
+        case "mailTest": return { ok: true, to: mailCall_(() => mailTest_(body.kind, me)) };
+        case "calendar": return { ok: true, to: mailCall_(() => calendarMail_(body.id, me)) };
         case "typeSave": return Object.assign({ ok: true }, saveType_(body.oldName, body.type, actor));
         case "typeDelete": return { ok: true, deleted: deleteType_(body.name, actor) };
         default: throw new Error("Bilinmeyen işlem: " + body.action);
@@ -626,8 +631,13 @@ function saveUnit_(oldName, unit, actor) {
   }
   if (password) setPassword_(saved.code, password);
   delete saved.code;
+  // Yeni üyeye karşılama e-postası; gönderilemezse kişi yine eklenir
+  let welcome = "";
+  if (!oldName && saved.email) {
+    try { sendGuide_(saved, guidePdf_(), true); welcome = "sent"; } catch (_) { welcome = "failed"; }
+  }
   log_(actor, "", oldName ? "Kişi güncellendi" : "Kişi eklendi", oldName && oldName !== name ? oldName + " → " + name : name);
-  return { unit: saved, renamed: renamed };
+  return { unit: saved, renamed: renamed, welcome: welcome };
 }
 
 function deleteUnit_(name, actor) {
@@ -914,6 +924,274 @@ function deleteType_(name, actor) {
   sheet.deleteRow(row);
   log_(actor, "", "İş türü silindi", name);
   return name;
+}
+
+// ---- E-posta: günlük özet, haftalık rapor, Outlook takvimi -----------------------------
+// E-postalar E-Tablo sahibinin Gmail hesabından, MAIL_NAME adıyla gider.
+// Google zamanlayıcıları seçilen saatten 15 dakika önce ya da sonra çalıştırabilir.
+
+const MAIL_NAME = "Tanıtım Ekip İş Takip Asistanı";
+const PAGE_URL = "https://yutanitim.github.io/is_takip/";
+const GUIDE_FILE = "kilavuz.pdf";
+const MAIL_DEFAULTS = { daily: false, dailyTime: "08:45", report: false, reportTime: "17:30" };
+const MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+const DAYS_TR = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+
+function today_() { return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"); }
+function addDays_(iso, n) { return new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10); }
+function weekDay_(iso) { return new Date(iso + "T00:00:00Z").getUTCDay(); }
+function dateTr_(iso) { const p = iso.split("-").map(Number); return p[2] + " " + MONTHS_TR[p[1] - 1] + " " + p[0]; }
+function rangeTr_(a, b) {
+  const p = a.split("-").map(Number), sameYear = a.slice(0, 4) === b.slice(0, 4);
+  if (a.slice(0, 7) === b.slice(0, 7)) return p[2] + " – " + dateTr_(b);
+  return p[2] + " " + MONTHS_TR[p[1] - 1] + (sameYear ? "" : " " + p[0]) + " – " + dateTr_(b);
+}
+function isOpen_(t) { return !isDone_(t) && t.status !== "İptal"; }
+
+// Menüden bir kez çalıştırılır: Google'ın izin ekranı ancak burada açılabilir
+function epostalariAc() {
+  const s = mailSettings_();
+  saveMail_({ daily: true, dailyTime: s.dailyTime, report: true, reportTime: s.reportTime });
+  const quota = MailApp.getRemainingDailyQuota();
+  const missing = readUnits_().filter((u) => !validEmail_(u.email.trim())).map((u) => u.name);
+  SpreadsheetApp.getUi().alert("E-postalar açıldı",
+    "Hafta içi " + s.dailyTime + ": herkese kendi işlerinin özeti.\nCuma " + s.reportTime + ": haftalık rapor.\nSaatleri sayfadaki E-posta düğmesinden değiştirebilirsiniz.\n\n" +
+    (missing.length ? "E-postası yazılı olmayanlara gönderilmez: " + missing.join(", ") + "\n\n" : "") +
+    "Bugün kalan gönderim hakkı: " + quota, SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+// ---- Kullanım kılavuzu ve yeni üye e-postası
+
+// Menüden çalıştırılır; göndermeden önce alıcıları gösterip onay ister
+function kilavuzGonder() {
+  const ui = SpreadsheetApp.getUi(), people = mailPeople_();
+  if (!people.length) { ui.alert("Ekip sayfasında geçerli e-posta yok. Önce E-posta sütununu doldurun."); return; }
+  const list = people.map((u) => u.name + " <" + u.email.trim() + ">").join("\n");
+  if (ui.alert("Kullanım kılavuzu gönderilsin mi?", list, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  const pdf = guidePdf_(), failed = [];
+  people.forEach((u) => {
+    try { sendGuide_(u, pdf, false); } catch (e) { failed.push(u.name + ": " + String((e && e.message) || e)); }
+  });
+  ui.alert((people.length - failed.length) + " kişiye gönderildi." + (failed.length ? "\nGönderilemedi: " + failed.join("\n") : "") +
+    (pdf ? "" : "\nPDF dosyası alınamadı, e-postaya yalnızca bağlantısı eklendi."));
+}
+
+// Kılavuz sayfayla aynı yerde durur. Alınamazsa e-posta yalnızca bağlantıyla gider.
+function guidePdf_() {
+  try {
+    const r = UrlFetchApp.fetch(PAGE_URL + GUIDE_FILE, { muteHttpExceptions: true });
+    return r.getResponseCode() === 200 ? r.getBlob().setName("Is-Takip-Kullanim-Kilavuzu.pdf") : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Şifre hiçbir e-postaya yazılmaz
+function sendGuide_(u, pdf, isNew) {
+  const body = (isNew ? "<p>Tanıtım İş Takip ekibine eklendiniz.</p>" : "<p>Tanıtım İş Takip sayfasının kullanım kılavuzunu paylaşıyoruz.</p>") +
+    "<ol><li>Aşağıdaki düğmeyle sayfayı açın.</li><li>Ad olarak <b>" + escHtml_(u.name) + "</b> ya da bu e-posta adresini yazın.</li>" +
+    "<li>Şifrenizi sizi ekibe ekleyen kişiden alın. İlk girişten sonra <b>Şifre değiştir</b> ile kendi şifrenizi belirleyin.</li></ol>" +
+    "<p>Kılavuz: " + (pdf ? "ekteki PDF ya da " : "") + '<a href="' + PAGE_URL + GUIDE_FILE + '">çevrim içi sürüm</a></p>';
+  send_(u.email.trim(), isNew ? "Tanıtım İş Takip ekibine hoş geldiniz" : "Tanıtım İş Takip kullanım kılavuzu", pageHtml_("Merhaba, " + u.name, body), pdf ? [pdf] : null);
+}
+
+function mailSettings_() {
+  const props = PropertiesService.getScriptProperties();
+  const read = (k) => { try { return JSON.parse(props.getProperty(k)) || {}; } catch (_) { return {}; } };
+  return Object.assign({}, MAIL_DEFAULTS, read("MAIL"), { last: read("MAIL_LAST") });
+}
+
+function saveMail_(o) {
+  o = o || {};
+  const s = { daily: o.daily === true, dailyTime: String(o.dailyTime), report: o.report === true, reportTime: String(o.reportTime) };
+  [s.dailyTime, s.reportTime].forEach((t) => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error("Saati 08:45 biçiminde yazın."); });
+  ScriptApp.getProjectTriggers().forEach((t) => {
+    if (["sabahOzeti", "haftalikRapor"].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+  });
+  const at = (b, time) => b.atHour(Number(time.slice(0, 2))).nearMinute(Number(time.slice(3))).inTimezone(TZ).create();
+  if (s.daily) at(ScriptApp.newTrigger("sabahOzeti").timeBased().everyDays(1), s.dailyTime);
+  if (s.report) at(ScriptApp.newTrigger("haftalikRapor").timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY), s.reportTime);
+  PropertiesService.getScriptProperties().setProperty("MAIL", JSON.stringify(s));
+  return mailSettings_();
+}
+
+// Siteden gelen e-posta isteklerinde eksik Google iznini anlaşılır biçimde bildirir
+function mailCall_(fn) {
+  try {
+    return fn();
+  } catch (e) {
+    if (/permission|authoriz|yetkiniz|izniniz|script\.(send_mail|scriptapp)/i.test(String(e && e.message))) {
+      throw new Error("Google e-posta izni henüz verilmemiş. E-Tabloda İş Takip > 3. E-postaları aç menüsünü bir kez çalıştırın.");
+    }
+    throw e;
+  }
+}
+
+function send_(to, subject, html, attachments) {
+  const text = html.replace(/<(br|\/p|\/tr|\/h\d|\/li)[^>]*>/g, "\n").replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").trim();
+  const o = { to: to, subject: subject, body: text, htmlBody: html, name: MAIL_NAME };
+  if (attachments) o.attachments = attachments;
+  MailApp.sendEmail(o);
+}
+
+// Bir kişinin adresi hatalıysa diğerlerine gönderim sürer
+function sendAll_(kind, people, make) {
+  const sent = [], failed = [];
+  people.forEach((u) => {
+    try {
+      const m = make(u);
+      if (!m) return;
+      send_(u.email.trim(), m.subject, m.html);
+      sent.push(u.name);
+    } catch (e) {
+      failed.push(u.name + ": " + String((e && e.message) || e).slice(0, 120));
+    }
+  });
+  PropertiesService.getScriptProperties().setProperty("MAIL_LAST",
+    JSON.stringify({ at: new Date().toISOString(), kind: kind, sent: sent, failed: failed }).slice(0, 8000));
+}
+
+function mailPeople_() { return readUnits_().filter((u) => validEmail_(u.email.trim())); }
+
+// Zamanlayıcı her gün çağırır; hafta sonu göndermez, aynı gün ikinci kez göndermez
+function sabahOzeti() {
+  const today = today_(), wd = weekDay_(today), props = PropertiesService.getScriptProperties();
+  if (wd === 0 || wd === 6 || props.getProperty("DAILY_SENT") === today) return;
+  props.setProperty("DAILY_SENT", today);
+  const data = readAll_();
+  sendAll_("daily", mailPeople_(), (u) => dailyMail_(data, u.name, today, false));
+}
+
+function haftalikRapor() {
+  const today = today_(), props = PropertiesService.getScriptProperties();
+  if (props.getProperty("REPORT_SENT") === today) return;
+  const mail = reportMail_(readAll_(), today);
+  props.setProperties({ REPORT_SENT: today, REPORT_IDS: JSON.stringify(mail.ids).slice(0, 8000) });
+  sendAll_("report", mailPeople_(), () => mail);
+}
+
+function pageHtml_(title, body) {
+  return '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1b2733;max-width:680px">' +
+    '<h2 style="margin:0 0 12px;font-size:19px;color:#0e2a3f">' + escHtml_(title) + "</h2>" + body +
+    '<p style="margin:20px 0 0"><a href="' + PAGE_URL + '" style="background:#2a78d6;color:#ffffff;padding:9px 16px;border-radius:8px;text-decoration:none">İş takip sayfasını aç</a></p>' +
+    '<p style="margin:16px 0 0;font-size:12px;color:#5d6b7e">' + MAIL_NAME + "</p></div>";
+}
+
+function tableHtml_(heads, rows) {
+  const cell = (tag, x) => "<" + tag + ' style="text-align:left;padding:7px 10px;border-bottom:1px solid #dde3ea;vertical-align:top">' + x + "</" + tag + ">";
+  return '<table style="border-collapse:collapse;width:100%;font-size:13px"><tr style="background:#eef2f6">' + heads.map((h) => cell("th", h)).join("") + "</tr>" +
+    rows.map((r) => "<tr>" + r.map((x) => cell("td", x)).join("") + "</tr>").join("") + "</table>";
+}
+
+// Yapılacak iş yoksa null döner ve e-posta gitmez (force: deneme gönderimi)
+function dailyMail_(data, name, today, force) {
+  const mine = data.tasks.filter((t) => t.unit === name && isOpen_(t) && t.due)
+    .sort((a, b) => (a.due + (a.startTime || "99")).localeCompare(b.due + (b.startTime || "99")));
+  const late = mine.filter((t) => t.due < today), now = mine.filter((t) => t.due === today);
+  const soon = mine.filter((t) => t.due > today && t.due <= addDays_(today, 3));
+  const own = {};
+  data.tasks.forEach((t) => { if (t.unit === name && isOpen_(t)) own[t.id] = t; });
+  const subs = data.subs.filter((s) => own[s.taskId] && !s.done && s.due && s.due <= today);
+  if (!force && !late.length && !now.length && !soon.length && !subs.length) return null;
+
+  const section = (title, color, list) => !list.length ? "" :
+    '<h3 style="margin:18px 0 6px;font-size:15px;color:' + color + '">' + title + " (" + list.length + ")</h3>" +
+    tableHtml_(["İş", "Tarih", "Yer"], list.map((t) => [
+      "<b>" + escHtml_(t.title) + '</b><br><span style="color:#5d6b7e">' + escHtml_([t.id, t.type].filter(Boolean).join(" · ")) + "</span>",
+      dateTr_(t.due) + (t.startTime ? "<br>" + t.startTime + (t.endTime ? "–" + t.endTime : "") : ""),
+      escHtml_([t.school, t.place].filter(Boolean).join(", "))
+    ]));
+  const subHtml = !subs.length ? "" : '<h3 style="margin:18px 0 6px;font-size:15px">Zamanı gelen alt işler (' + subs.length + ")</h3>" +
+    tableHtml_(["Alt iş", "Görev", "Tarih"], subs.map((s) => [escHtml_(s.title), escHtml_(own[s.taskId].title), dateTr_(s.due)]));
+  const body = section("Geciken", "#b42323", late) + section("Bugün", "#1b5fae", now) + subHtml + section("Önümüzdeki 3 gün", "#1b2733", soon);
+  return {
+    subject: "Günlük iş özeti: " + dateTr_(today) + " " + DAYS_TR[weekDay_(today)] + " (" + now.length + " bugün, " + late.length + " geciken)",
+    html: pageHtml_("Günaydın, " + name, body || "<p>Bugün için bekleyen işiniz yok.</p>")
+  };
+}
+
+// Haftanın pazartesisinden bugüne tamamlananlar. Geçen cuma raporundan sonra bitenler de atlanmaz.
+function reportMail_(data, today) {
+  const start = addDays_(today, -((weekDay_(today) + 6) % 7));
+  let before = [];
+  try { before = JSON.parse(PropertiesService.getScriptProperties().getProperty("REPORT_IDS")) || []; } catch (_) {}
+  const hasBefore = !!PropertiesService.getScriptProperties().getProperty("REPORT_SENT");
+  const from = hasBefore ? addDays_(start, -3) : start;
+  const done = data.tasks.filter((t) => isDone_(t) && t.doneDate && t.doneDate <= today &&
+    (t.doneDate >= start || (t.doneDate >= from && before.indexOf(t.id) < 0)))
+    .sort((a, b) => (a.unit + a.doneDate).localeCompare(b.unit + b.doneDate, "tr"));
+  const open = data.tasks.filter(isOpen_), late = open.filter((t) => t.due && t.due < today);
+  const range = rangeTr_(start, today);
+
+  const names = data.units.concat(done.map((t) => t.unit)).filter((n, i, a) => n && a.indexOf(n) === i);
+  const body = "<p><b>" + done.length + "</b> iş tamamlandı. Açık iş: <b>" + open.length + "</b>, geciken: <b>" + late.length + "</b>.</p>" +
+    tableHtml_(["Kişi", "Tamamlanan", "Açık", "Geciken"], names.map((n) => [escHtml_(n)].concat([done, open, late].map((l) => l.filter((t) => t.unit === n).length)))) +
+    '<h3 style="margin:18px 0 6px;font-size:15px">Tamamlanan işler</h3>' +
+    (done.length ? tableHtml_(["İş", "Görevli", "Tamamlanma", "Durum"], done.map((t) => [
+      "<b>" + escHtml_(t.title) + '</b><br><span style="color:#5d6b7e">' + escHtml_([t.id, t.type, t.school].filter(Boolean).join(" · ")) + "</span>",
+      escHtml_(t.unit), dateTr_(t.doneDate), !t.due ? "—" : t.doneDate <= t.due ? "Zamanında" : "Gecikmeli"
+    ])) : "<p>Bu hafta tamamlanan iş yok.</p>");
+  return { subject: "Haftalık Rapor: " + range + " | Tamamlanan İşler", html: pageHtml_("Haftalık rapor: " + range, body), ids: done.map((t) => t.id) };
+}
+
+function myEmail_(me) {
+  const mail = me.email.trim();
+  if (!validEmail_(mail)) throw new Error("Kayıtlı e-postanız yok. Ekibi yönet penceresinden kendi e-postanızı ekleyin.");
+  return mail;
+}
+
+function mailTest_(kind, me) {
+  const to = myEmail_(me), data = readAll_(), today = today_();
+  const m = kind === "report" ? reportMail_(data, today) : dailyMail_(data, me.name, today, true);
+  send_(to, m.subject, m.html);
+  return to;
+}
+
+// Görevi, isteyen kişinin kayıtlı e-postasına takvim dosyasıyla gönderir
+function calendarMail_(id, me) {
+  const to = myEmail_(me);
+  const t = readAll_().tasks.find((x) => x.id === String(id));
+  if (!t) throw new Error(id + " numaralı görev bulunamadı.");
+  if (!t.due) throw new Error("Takvime eklemek için göreve önce bir tarih girin.");
+  const when = eventTimes_(t);
+  const place = [t.school, t.place].filter(Boolean).join(", ");
+  const info = [t.id + " · " + t.type, "Görevli: " + t.unit, t.count ? "Öğrenci sayısı: " + t.count : "", t.contact ? "İrtibat: " + t.contact : "", t.note ? "Not: " + t.note : "", PAGE_URL].filter(Boolean).join("\n");
+  const q = { path: "/calendar/action/compose", rru: "addevent", subject: t.title, startdt: when.start, enddt: when.end, location: place, body: info };
+  if (when.allDay) q.allday = "true";
+  const link = "https://outlook.office.com/calendar/deeplink/compose?" + Object.keys(q).filter((k) => q[k]).map((k) => k + "=" + encodeURIComponent(q[k])).join("&");
+  const body = "<p><b>" + escHtml_(t.title) + "</b><br>" + dateTr_(t.due) + (when.allDay ? ", tüm gün" : ", " + when.label) + (place ? "<br>" + escHtml_(place) : "") + "</p>" +
+    "<p>Ekteki <b>" + t.id + ".ics</b> dosyasını açıp <b>Kaydet</b> ya da <b>Takvime ekle</b> deyin.</p>" +
+    '<p>Dosya açılmazsa: <a href="' + escHtml_(link) + '">Outlook web takviminde aç</a></p>';
+  send_(to, "Takvime ekle: " + t.title + " (" + dateTr_(t.due) + ")", pageHtml_("Outlook takviminize ekleyin", body),
+    [Utilities.newBlob(ics_(t, when, place, info), "text/calendar", t.id + ".ics")]);
+  return to;
+}
+
+// Türkiye saati yıl boyunca UTC+3'tür. Bitiş yoksa etkinlik bir saat sürer, başlangıç yoksa tüm gündür.
+function eventTimes_(t) {
+  if (!t.startTime) return { allDay: true, start: t.due, end: addDays_(t.due, 1) };
+  const start = Date.parse(t.due + "T" + t.startTime + ":00+03:00");
+  const end = t.endTime && t.endTime > t.startTime ? Date.parse(t.due + "T" + t.endTime + ":00+03:00") : start + 3600000;
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z";
+  return { allDay: false, start: iso(start), end: iso(end), label: t.startTime + (t.endTime && t.endTime > t.startTime ? "–" + t.endTime : "") };
+}
+
+function ics_(t, when, place, info) {
+  const text = (s) => String(s).replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/;/g, "\\;").replace(/,/g, "\\,");
+  const compact = (s) => s.replace(/[-:]/g, "");
+  const date = (k, v) => when.allDay ? k + ";VALUE=DATE:" + compact(v) : k + ":" + compact(v);
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tanitim Is Takip//TR", "METHOD:PUBLISH", "BEGIN:VEVENT",
+    "UID:" + t.id + "@tanitim-is-takip", "DTSTAMP:" + compact(new Date().toISOString().slice(0, 19)) + "Z",
+    date("DTSTART", when.start), date("DTEND", when.end), "SUMMARY:" + text(t.title)]
+    .concat(place ? ["LOCATION:" + text(place)] : [], ["DESCRIPTION:" + text(info), "BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:" + text(t.title), "END:VALARM", "END:VEVENT", "END:VCALENDAR"]);
+  // Satırlar 75 baytı aşmasın diye katlanır (Türkçe harfler 2 bayttır)
+  return lines.map(fold_).join("\r\n") + "\r\n";
+}
+
+function fold_(line) {
+  const chars = Array.from(line), parts = [];
+  for (let i = 0; i < chars.length; i += 35) parts.push(chars.slice(i, i + 35).join(""));
+  return parts.join("\r\n ");
 }
 
 // ---- Küçük yardımcılar -----------------------------------------------------------

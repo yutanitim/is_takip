@@ -72,7 +72,7 @@
     async load() {
       const d = await this.post({ action: "load" });
       this.me = d.me;
-      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs, types: d.types };
+      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs, types: d.types, mail: d.mail };
     }
 
     async changePassword(current, next) { this.session = (await this.post({ action: "password", current, next })).session; return this.session; }
@@ -83,6 +83,9 @@
     async addComment(id, text) { return (await this.post({ action: "comment", id, text })).entry; }
     async saveUnit(oldName, unit) { return this.post({ action: "unitSave", oldName: oldName || "", unit }); }
     async deleteUnit(name) { await this.post({ action: "unitDelete", name }); }
+    async saveMail(mail) { return (await this.post({ action: "mailSave", mail })).mail; }
+    async testMail(kind) { return (await this.post({ action: "mailTest", kind })).to; }
+    async calendarMail(id) { return (await this.post({ action: "calendar", id })).to; }
     async saveType(oldName, type) { return this.post({ action: "typeSave", oldName: oldName || "", type }); }
     async deleteType(name) { await this.post({ action: "typeDelete", name }); }
     async addSub(sub) { return (await this.post({ action: "subAdd", sub })).sub; }
@@ -196,10 +199,16 @@
       const u = people.find((x) => x.name === this.userName) || people[0];
       this.me = { name: u.name };
       const c = JSON.parse(JSON.stringify(this.data));
-      return { me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types, units: c.unitInfo.map((x) => x.name) };
+      return { me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types,
+        mail: c.mail || { daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", last: {} }, units: c.unitInfo.map((x) => x.name) };
     }
 
     async history(id) { return this.data.history.filter((h) => h.id === id || h.id.startsWith(id + ".")).map((h) => ({ ...h })); }
+
+    // Örnek modda ayarlar denenir ama e-posta gönderilmez
+    async saveMail(mail) { this.data.mail = { ...mail, last: {} }; this.persist(); return { ...this.data.mail }; }
+    async testMail() { throw new Error("Örnek modda e-posta gönderilmez. Canlı sayfada kayıtlı e-postanıza gider."); }
+    async calendarMail() { return this.testMail(); }
 
     async addComment(id, text) { const e = this.log(id, "Yorum", text); this.persist(); return { ...e }; }
 

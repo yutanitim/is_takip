@@ -1,6 +1,6 @@
 # Tanıtım İş Takip: kurulum
 
-Yaklaşık 15 dakika sürer ve bir kez yapılır. Veriler Gmail hesabınızdaki bir Google E-Tabloda durur; E-Tablo yalnızca veritabanıdır, e-posta ya da takvim işlevi yoktur. Bilgisayardan yapın.
+Yaklaşık 15 dakika sürer ve bir kez yapılır. Veriler Gmail hesabınızdaki bir Google E-Tabloda durur; E-postalar da bu hesaptan gider. Bilgisayardan yapın.
 Kişisel bir Gmail hesabı önerilir; kurum hesaplarında yönetici "Herkes" erişimini kapatmış olabilir.
 Eski İş Takip tablonuzu kullanmayın, yeni bir E-Tablo açın.
 
@@ -16,6 +16,10 @@ Eski İş Takip tablonuzu kullanmayın, yeni bir E-Tablo açın.
 1. **Ekip** sayfasında üç kişinin adını yazın; e-posta isteğe bağlıdır, yazılırsa onunla da giriş yapılabilir. Kod sütununa dokunmayın.
 2. **İş Takip → 2. Kişi şifresi belirle** menüsünden her kişiye en az 8 karakterlik bir şifre verin.
    Herkes ilk girişten sonra şifresini sayfadaki **Şifre değiştir** düğmesiyle değiştirebilir.
+3. E-posta gitmesini istiyorsanız **Ekip** sayfasına e-postaları yazın ve **İş Takip → 3. E-postaları aç** menüsünü çalıştırıp izin verin.
+   Hafta içi 08.45'te herkese kendi işlerinin özeti, cuma 17.30'da haftalık rapor gider. Saatler sayfadaki **E-posta** düğmesinden değişir.
+   Aynı menüdeki **4. Kullanım kılavuzunu ekibe gönder** ile PDF kılavuz herkese gider. Sayfadaki **Ekibi yönet** penceresinden e-postasıyla eklenen yeni kişiye de kendiliğinden gider.
+   Google, seçilen saatten 15 dakika önce ya da sonra gönderebilir.
 
 Kullanmaya başladıktan sonra adları sayfadaki **Ekibi yönet** penceresinden değiştirin; böylece o kişinin görevleri de yeni ada taşınır.
 
@@ -39,5 +43,5 @@ unutulursa E-Tablodaki **2. Kişi şifresi belirle** menüsü kullanılır. Bu m
 İrtibat alanına kişi adı ve telefonu yazıyorsanız bunlar kişisel veridir. Kurumunuzun KVKK kurallarına uyun ve işi biten kayıtları temizleyin.
 
 ## Kodu güncellerken
-Yeni `Kod.gs` dosyasını yapıştırdıktan sonra **Dağıt → Dağıtımları yönet → kalem → Yeni sürüm → Dağıt** yolunu izleyin.
+Yeni `Kod.gs` dosyasını yapıştırıp kaydedin, E-Tabloyu yenileyin ve **İş Takip → 3. E-postaları aç** ile izin verin. Ardından **Dağıt → Dağıtımları yönet → kalem → Yeni sürüm → Dağıt** yolunu izleyin.
 "Yeni dağıtım" adresi değiştirir.

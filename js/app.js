@@ -268,7 +268,7 @@
     if ([...sel.options].some((o) => o.value === current)) sel.value = current;
   }
 
-  function setFilters({ unit = "", status = "", overdue = false, hideDone = false } = {}) {
+  function setFilters({ unit = "", status = "", overdue = false, hideDone = true } = {}) {
     $("#unitFilter").value = unit;
     $("#statusFilter").value = status;
     $("#typeFilter").value = "";
@@ -327,14 +327,14 @@
     const soon = open.filter((t) => t.due && !isLate(t) && daysBetween(today, t.due) <= 7).length;
     const high = open.filter((t) => t.priority === "Yüksek").length;
 
-    const f = { status: $("#statusFilter").value, overdue: $("#overdueOnly").checked, hide: $("#hideDone").checked };
+    const f = { status: $("#statusFilter").value, overdue: $("#overdueOnly").checked };
     const cards = [
       { k: "total", cls: "s-total", label: "Toplam iş", value: active.length,
         hint: `${state.units.length} kişiye dağıtıldı`, active: false },
       { k: "done", cls: "s-done", label: "Tamamlanan", value: done,
         hint: `Tamamlanma oranı %${pct(done, active.length)}`, active: f.status === "Tamamlandı" },
       { k: "open", cls: "s-open", label: "Açık", value: open.length,
-        hint: high ? `${high} tanesi yüksek öncelikli` : `${soon} tanesi 7 gün içinde`, active: f.hide && !f.overdue },
+        hint: high ? `${high} tanesi yüksek öncelikli` : `${soon} tanesi 7 gün içinde`, active: false },
       { k: "late", cls: "s-late", label: "Geciken", value: lateList.length,
         hint: lateList.length ? `En uzun gecikme ${maxLate} gün` : "Günü geçen iş yok", active: f.overdue }
     ];
@@ -444,7 +444,7 @@
       .filter((t) => !status || t.status === status)
       .filter((t) => !type || t.type === type)
       .filter((t) => !overdueOnly || isLate(t))
-      .filter((t) => !hideDone || !t.done)
+      .filter((t) => !hideDone || !t.done || status === "Tamamlandı") // durum açıkça seçildiyse tamamlananlar görünür
       .filter((t) => !q || [t.id, t.title, t.note, t.unit, t.type, t.school, t.place, t.contact].join(" ").toLocaleLowerCase("tr-TR").includes(q))
       .sort((a, b) => {
         let va = a[key] ?? "", vb = b[key] ?? "";
@@ -515,7 +515,7 @@
               </select>
             </label>
           </article>`;
-        }).join("") || `<div class="col-empty">Buraya sürükleyin</div>`}
+        }).join("") || `<div class="col-empty">${s === "Tamamlandı" && $("#hideDone").checked ? "Tamamlananlar gizli" : "Buraya sürükleyin"}</div>`}
       </section>`;
     }).join("");
   }
@@ -781,7 +781,7 @@
     const p = new URLSearchParams(location.search);
     return {
       unit: p.get("kisi") || "", status: p.get("durum") || "", q: p.get("ara") || "", type: p.get("tur") || "",
-      overdue: p.get("geciken") === "1", hideDone: p.get("gizle") === "1", view: p.get("gorunum") || ""
+      overdue: p.get("geciken") === "1", hideDone: p.get("gizle") !== "0", view: p.get("gorunum") || ""
     };
   }
 
@@ -793,7 +793,7 @@
     set("durum", $("#statusFilter").value);
     set("ara", $("#search").value.trim());
     set("geciken", $("#overdueOnly").checked ? "1" : "");
-    set("gizle", $("#hideDone").checked ? "1" : "");
+    set("gizle", $("#hideDone").checked ? "" : "0"); // tamamlananlar baştan gizlidir
     set("gorunum", state.view !== "list" ? { board: "pano", gantt: "zaman", day: "gun", month: "takvim" }[state.view] : "");
     const qs = p.toString();
     const url = location.pathname + (qs ? "?" + qs : "") + location.hash;
@@ -809,7 +809,8 @@
 
   function renderFiltered() {
     const rows = filteredTasks();
-    $("#resultCount").textContent = `${rows.length} / ${state.tasks.length} görev`;
+    const hidden = $("#hideDone").checked && $("#statusFilter").value !== "Tamamlandı" ? state.tasks.filter((t) => t.done).length : 0;
+    $("#resultCount").textContent = `${rows.length} / ${state.tasks.length} görev` + (hidden ? ` · ${hidden} tamamlanan gizli` : "");
     $("#listView").hidden = state.view !== "list";
     $("#boardView").hidden = state.view !== "board";
     $("#ganttView").hidden = state.view !== "gantt";
@@ -860,6 +861,8 @@
       state.loadedAt = Date.now();
       state.tasks = data.tasks;
       state.units = data.units;
+      state.mail = data.mail || null;
+      $("#mailBtn").hidden = !state.mail; // E-Tablodaki kod eski sürümse e-posta yoktur
       state.types = data.types || defaultTypes(cfg);
       state.unitInfo = data.unitInfo;
       state.me = data.me;
@@ -1157,7 +1160,7 @@
       state.units = state.unitInfo.map((u) => u.name);
       toast(oldName
         ? (r.renamed ? `Kayıt güncellendi, ${r.renamed} iş yeni ada taşındı` : "Kayıt güncellendi")
-        : `"${r.unit.name}" eklendi`);
+        : `"${r.unit.name}" eklendi` + (r.welcome === "sent" ? `, kılavuz ${r.unit.email} adresine gönderildi. Şifresini siz iletin.` : r.welcome === "failed" ? ", ama karşılama e-postası gönderilemedi" : ""), r.welcome === "failed");
       if (oldName && oldName === state.me.name) await load(true);
       resetUnitForm();
       renderUnits();
@@ -1335,6 +1338,7 @@
     updateDoneControls();
     form.querySelector("[type=submit]").hidden = !work;
     form.querySelector("[data-action=cancel]").textContent = work ? "Vazgeç" : "Kapat";
+    $("#calRow").hidden = !task || !state.mail || !task.due;
     resetDeleteBtn();
     $("#deleteTaskBtn").hidden = !task || !mine;
     $("#creatorNote").hidden = !t.createdBy;
@@ -1586,9 +1590,10 @@
       const card = e.target.closest("[data-stat]");
       if (!card) return;
       const k = card.dataset.stat;
-      if (card.classList.contains("active") || k === "total") return setFilters();
+      if (k === "total") return setFilters({ hideDone: false });
+      if (card.classList.contains("active")) return setFilters();
       if (k === "done") setFilters({ status: "Tamamlandı" });
-      if (k === "open") setFilters({ hideDone: true });
+      if (k === "open") setFilters();
       if (k === "late") setFilters({ overdue: true });
     });
 
@@ -1825,7 +1830,8 @@
       "#heroRing", "#unitsBody", "#typesBody", "#subsList", "#histList", "#dayView", "#monthView", "#todayBody", "#ganttView", "#userName"]) $(id).innerHTML = "";
     $("#taskForm").reset();
     $("#search").value = "";
-    for (const id of ["#todayBtn", "#refreshBtn", "#lockBtn", "#pwBtn"]) $(id).hidden = true;
+    $("#hideDone").checked = true;
+    for (const id of ["#todayBtn", "#refreshBtn", "#lockBtn", "#pwBtn", "#mailBtn"]) $(id).hidden = true;
     $("#lockPw").value = "";
     formError("#lockError", message);
     setBadge("Giriş gerekli", "demo");
@@ -1887,6 +1893,60 @@
     }
   }
 
+  // ---- E-posta ayarları -----------------------------------------------------------
+
+  function openMail() {
+    const m = state.mail, last = m.last || {};
+    $("#mailDaily").checked = m.daily;
+    $("#mailDailyTime").value = m.dailyTime;
+    $("#mailReport").checked = m.report;
+    $("#mailReportTime").value = m.reportTime;
+    const missing = state.unitInfo.filter((u) => !u.email).map((u) => u.name);
+    $("#mailNote").textContent = [
+      missing.length ? `E-postası olmayanlara gönderilmez: ${missing.join(", ")}. "Ekibi yönet" penceresinden ekleyebilirsiniz.` : "",
+      last.at ? `Son gönderim: ${fmtStamp(last.at)}, ${last.kind === "report" ? "haftalık rapor" : "günlük özet"}, ${last.sent.length} kişi.` : "",
+      last.failed && last.failed.length ? `Gönderilemedi: ${last.failed.join("; ")}` : ""
+    ].filter(Boolean).join(" ");
+    formError("#mailError", "");
+    if (!$("#mailDialog").open) $("#mailDialog").showModal();
+  }
+
+  async function mailAction(btn, fn) {
+    formError("#mailError", "");
+    btn.disabled = true;
+    try {
+      toast(await fn());
+    } catch (e) {
+      if (!sessionEnded(e)) formError("#mailError", e.message || String(e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function submitMail(ev) {
+    ev.preventDefault();
+    mailAction($("#mailForm [type=submit]"), async () => {
+      state.mail = await state.store.saveMail({
+        daily: $("#mailDaily").checked, dailyTime: $("#mailDailyTime").value,
+        report: $("#mailReport").checked, reportTime: $("#mailReportTime").value
+      });
+      $("#mailDialog").close();
+      return "E-posta ayarları kaydedildi";
+    });
+  }
+
+  async function sendCalendar() {
+    const btn = $("#calBtn");
+    btn.disabled = true;
+    try {
+      toast(`Takvim e-postası gönderildi: ${await state.store.calendarMail(state.editingId)}`);
+    } catch (e) {
+      if (!sessionEnded(e)) toast(e.message || String(e), true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   let lastTouch = 0;
   function startIdleWatch() {
     const touch = () => {
@@ -1908,8 +1968,9 @@
     setBadge("Örnek veriler", "demo");
     $("#demoBanner").hidden = false;
     $("#refreshBtn").hidden = true;
+    const fromLink = !!state.urlFilters; // bağlantıyla gelen süzgeçler korunur
     await load();
-    setFilters();
+    if (!fromLink) setFilters();
   }
 
   function renderDemoUsers() {
@@ -1925,6 +1986,12 @@
     $("#lockForm").addEventListener("submit", submitLogin);
     $("#lockBtn").addEventListener("click", logout);
     $("#pwBtn").addEventListener("click", () => { $("#pwForm").reset(); formError("#pwError", ""); $("#pwDialog").showModal(); });
+    $("#mailBtn").addEventListener("click", openMail);
+    $("#mailCancel").addEventListener("click", () => $("#mailDialog").close());
+    $("#mailForm").addEventListener("submit", submitMail);
+    document.querySelectorAll("#mailForm [data-test]").forEach((b) => b.addEventListener("click", () =>
+      mailAction(b, async () => `Gönderildi: ${await state.store.testMail(b.dataset.test)}`)));
+    $("#calBtn").addEventListener("click", sendCalendar);
     $("#pwCancel").addEventListener("click", () => $("#pwDialog").close());
     $("#pwForm").addEventListener("submit", submitPassword);
     $("#demoUser").addEventListener("change", (e) => startDemo(e.target.value));

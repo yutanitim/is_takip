@@ -137,8 +137,8 @@ button, input, select, textarea { font: inherit; }
 }
 .brand { display: flex; align-items: center; gap: 12px; }
 .logo {
-  display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px;
-  background: var(--primary); color: #fff;
+  display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; flex: none;
+  background: #fff;
   box-shadow: 0 0 0 4px rgba(255, 255, 255, .08);
 }
 .sub { margin: 0; color: var(--hero-muted); font-size: 12px; }
@@ -926,7 +926,7 @@ label > input, label > select, label > textarea { font-weight: 500; }
 dialog label.chip-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; justify-self: start; }
 
 /* Takvim (Outlook daveti) */
-.cal-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cal-row { margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cal-state { color: var(--muted); font-size: 12px; font-weight: 500; }
 .t-cal { display: inline-flex; align-items: center; margin-left: 6px; color: var(--primary); vertical-align: -1px; }
 dialog .grid > .full { grid-column: 1 / -1; }
