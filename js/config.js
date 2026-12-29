@@ -2,7 +2,7 @@
 window.APP_CONFIG = {
   // Google E-Tablodaki web uygulamasının adresi (…/exec). Boşsa sayfa örnek verilerle açılır.
   // Adres tek başına veriye erişim sağlamaz; her istek kişisel oturum gerektirir.
-  sheetsUrl: https://script.google.com/macros/s/AKfycbxCU9Kpr5IzhYe4P9VS5z2TjJ79QEMnuCKHkK2ovMOsOFHzesbIMAfOfe3kvU7KkRwD/exec,
+  sheetsUrl: "https://script.google.com/macros/s/AKfycbxCU9Kpr5IzhYe4P9VS5z2TjJ79QEMnuCKHkK2ovMOsOFHzesbIMAfOfe3kvU7KkRwD/exec",
 
   // true: yalnızca önizleme. Tarayıcının indirme ve yazdırma özellikleri gizlenir.
   preview: false,
