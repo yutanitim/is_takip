@@ -2,7 +2,7 @@
   "use strict";
 
   const cfg = window.APP_CONFIG;
-  const { SheetsStore, DemoStore, todayIso, defaultTypes, people, periodStats } = window.IsTakip;
+  const { SheetsStore, DemoStore, todayIso, defaultTypes, people, periodStats, schools } = window.IsTakip;
   const $ = (sel) => document.querySelector(sel);
 
   const state = {
@@ -1340,7 +1340,7 @@
     const form = $("#taskForm"), school = form.school.value.trim();
     if (state.editingId || (form.title.value.trim() && form.title.value !== state.autoTitle)) return;
     const suffix = { "Lise karşılama": "karşılaması", "Lise ziyareti": "ziyareti", "Kampüs turu": "kampüs turu" }[form.type.value];
-    state.autoTitle = school && suffix ? `${school} ${suffix}` : "";
+    state.autoTitle = school && suffix ? `${schools.shortName(school)} ${suffix}` : "";
     form.title.value = state.autoTitle;
   }
 
@@ -1952,6 +1952,7 @@
     $("#whoList").addEventListener("change", onWhoChange);
     $("#taskForm").type.addEventListener("change", () => { updateVisitFields(); suggestTitle(); renderDialogSubs(); });
     $("#taskForm").school.addEventListener("input", suggestTitle);
+    schools.attach($("#schoolInput"), $("#schoolList"), suggestTitle);
     $("#presetBtn").addEventListener("click", addPreset);
     $("#subAddBtn").addEventListener("click", addSubFromDialog);
     $("#subTitle").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addSubFromDialog(); } });

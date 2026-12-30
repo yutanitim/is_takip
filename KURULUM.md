@@ -46,3 +46,4 @@ unutulursa E-Tablodaki **2. Kişi şifresi belirle** menüsü kullanılır. Bu m
 ## Kodu güncellerken
 Yeni `Kod.gs` dosyasını yapıştırıp kaydedin, E-Tabloyu yenileyin ve **İş Takip → 3. E-postaları aç** ile izin verin. Ardından **Dağıt → Dağıtımları yönet → kalem → Yeni sürüm → Dağıt** yolunu izleyin.
 "Yeni dağıtım" adresi değiştirir.
+Okul önerileri `veri/liseler.json` dosyasından gelir (kaynak: MEB). Liste `lise-verisi` agent'ı ile yenilenir: `.claude/lise-verisi/README.md`.

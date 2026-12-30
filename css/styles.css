@@ -1074,3 +1074,15 @@ dialog input:disabled, dialog select:disabled, dialog textarea:disabled { backgr
   .rep-table tr { break-inside: avoid; }
   .rep-print h3 { break-after: avoid; }
 }
+
+/* ---- Okul önerileri -------------------------------------------------------------------- */
+.combo { position: relative; display: grid; gap: 5px; min-width: 0; }
+.combo-list {
+  position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; max-height: 264px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(8, 20, 32, .22); padding: 4px;
+}
+.combo-item { padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.combo-item:hover, .combo-item[aria-selected="true"] { background: var(--progress-bg); }
+.combo-name { font-size: 14px; font-weight: 600; }
+.combo-place { font-size: 12px; color: var(--muted); }
+.combo-note { padding: 8px 10px; font-size: 12px; color: var(--muted); }

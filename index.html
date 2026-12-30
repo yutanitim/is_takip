@@ -254,9 +254,12 @@
         <label class="full" data-dir hidden>Gelen mi, giden mi?
           <select name="direction"><option value="">Seçin</option><option>Gelen</option><option>Giden</option></select>
         </label>
-        <label class="full" data-visit>Okul ya da kurum
-          <input name="school" type="text" maxlength="120" placeholder="Gelecek lisenin adı">
-        </label>
+        <div class="full combo" data-visit>
+          <label for="schoolInput">Okul ya da kurum</label>
+          <input id="schoolInput" name="school" type="text" maxlength="200" placeholder="Okul adı, il ya da ilçe yazın" autocomplete="off"
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="schoolList">
+          <div id="schoolList" class="combo-list" role="listbox" aria-label="Liseler" hidden></div>
+        </div>
         <label class="full">Görev tanımı
           <textarea name="title" rows="2" required></textarea>
         </label>
@@ -489,6 +492,7 @@
   <script src="js/config.js"></script>
   <script src="js/stores.js"></script>
   <script src="js/report.js"></script>
+  <script src="js/schools.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
