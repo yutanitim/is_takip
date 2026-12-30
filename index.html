@@ -162,6 +162,7 @@
           <input id="search" type="search" placeholder="Ara: görev, okul, not…" aria-label="Ara">
           <select id="unitFilter" aria-label="Görevli"></select>
           <select id="typeFilter" aria-label="İş türü"></select>
+          <select id="dirFilter" aria-label="Gelen ya da giden" hidden><option value="">Gelen ve giden</option><option>Gelen</option><option>Giden</option></select>
           <select id="statusFilter" aria-label="Durum"></select>
           <label class="chip-toggle"><input id="overdueOnly" type="checkbox"> Sadece gecikenler</label>
           <label class="chip-toggle"><input id="hideDone" type="checkbox" checked> Tamamlananları gizle</label>
@@ -209,6 +210,9 @@
         </label>
         <label>Görevli
           <select name="unit" required></select>
+        </label>
+        <label class="full" data-dir hidden>Gelen mi, giden mi?
+          <select name="direction"><option value="">Seçin</option><option>Gelen</option><option>Giden</option></select>
         </label>
         <label class="full" data-visit>Okul ya da kurum
           <input name="school" type="text" maxlength="120" placeholder="Gelecek lisenin adı">
@@ -385,6 +389,7 @@
             <input id="typeName" type="text" maxlength="60" autocomplete="off" required>
           </label>
           <label class="chip-toggle full"><input id="typeVisit" type="checkbox"> Okul, yer, öğrenci sayısı ve irtibat alanlarını göster</label>
+          <label class="chip-toggle full" id="typeDirRow"><input id="typeDir" type="checkbox"> Gelen / Giden ayrımı olsun</label>
           <label class="full">Hazır alt iş listesi (isteğe bağlı, her satıra bir iş)
             <textarea id="typeList" rows="4"></textarea>
           </label>

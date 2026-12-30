@@ -43,14 +43,15 @@ const COLUMNS = {
   school: "Okul",
   place: "Yer",
   count: "ÖğrenciSayısı",
-  contact: "İrtibat"
+  contact: "İrtibat",
+  direction: "GelenGiden"
 };
 // Sonradan eklenen sütunlar: eski tablolarda yoksa ilk kullanımda otomatik olarak sona eklenir.
-const OPTIONAL_COLUMNS = ["repeat", "link", "updatedAt", "updatedBy", "startTime", "endTime", "type", "school", "place", "count", "contact", "createdBy"];
+const OPTIONAL_COLUMNS = ["repeat", "link", "updatedAt", "updatedBy", "startTime", "endTime", "type", "school", "place", "count", "contact", "createdBy", "direction"];
 const TIME_FIELDS = ["startTime", "endTime"];
 const LOG_COLUMNS = ["Tarih", "Kişi", "GörevNo", "İşlem", "Ayrıntı"];
 const FIELD_LABELS = {
-  assigned: "Atama tarihi", type: "İş türü", unit: "Görevli", title: "Tanım", priority: "Öncelik", due: "Tarih",
+  assigned: "Atama tarihi", type: "İş türü", direction: "Gelen / Giden", unit: "Görevli", title: "Tanım", priority: "Öncelik", due: "Tarih",
   school: "Okul", place: "Yer", count: "Öğrenci sayısı", contact: "İrtibat",
   status: "Durum", doneDate: "Tamamlanma", note: "Not", repeat: "Tekrar", link: "Bağlantı",
   startTime: "Başlangıç saati", endTime: "Bitiş saati"
@@ -69,7 +70,7 @@ const STATUSES = ["Atandı", "Devam Ediyor", "Tamamlandı", "İptal"];
 const PRIORITIES = ["Yüksek", "Orta", "Düşük"];
 const REPEATS = ["Haftalık", "Aylık", "Yıllık"];
 // İş türleri İşTürleri sayfasında durur ve siteden düzenlenir. Bu liste yalnızca ilk kurulumda yazılır.
-const TYPE_COLUMNS = { name: "Tür", visit: "OkulAlanları", list: "HazırListe" };
+const TYPE_COLUMNS = { name: "Tür", visit: "OkulAlanları", list: "HazırListe", dir: "GelenGiden" };
 const DEFAULT_TYPES = [
   { name: "Lise karşılama", visit: true, list: ["Okulla tarih, saat ve öğrenci sayısını teyit et", "Salon ve sunum ekipmanını ayır",
     "Kampüs turu güzergâhını ve rehberi belirle", "Tanıtım materyallerini hazırla",
@@ -537,6 +538,11 @@ function readAll_() {
     return t;
   });
 
+  // Gelen / Giden yalnızca bu ayrımın açık olduğu türlerde gösterilir
+  const types = readTypes_();
+  const withDir = types.filter((x) => x.dir).map((x) => x.name);
+  tasks.forEach((t) => { t.direction = withDir.indexOf(t.type) < 0 ? "" : direction_(t.direction); });
+
   const unitInfo = readUnits_();
   const units = unitInfo.map((u) => u.name);
 
@@ -552,7 +558,7 @@ function readAll_() {
         return o;
       });
   }
-  return { tasks: tasks, units: units, unitInfo: unitInfo.map((u) => ({ name: u.name, email: u.email })), subs: subs, types: readTypes_() };
+  return { tasks: tasks, units: units, unitInfo: unitInfo.map((u) => ({ name: u.name, email: u.email })), subs: subs, types: types };
 }
 
 // ---- Ekip ----------------------------------------------------------------
@@ -724,6 +730,7 @@ function addTask_(task, actor, creator) {
   Object.keys(creatorsFromLog_()).forEach((id) => { max = Math.max(max, parseInt(id.replace(/\D/g, ""), 10) || 0); });
 
   const saved = Object.assign({}, task, {
+    direction: direction_(task.direction),
     id: ID_PREFIX + ("000" + (max + 1)).slice(-4), updatedAt: new Date().toISOString(), updatedBy: actor,
     createdBy: creator || actor
   });
@@ -753,7 +760,7 @@ function updateTask_(task, base, actor) {
   if (!access) throw new Error(accessText_(old.createdBy));
   const stamp = { id: old.id, updatedAt: new Date().toISOString(), updatedBy: actor, createdBy: old.createdBy || "" };
   let saved, skip = ["id", "createdBy"];
-  if (access === "owner") saved = Object.assign({}, task, stamp);
+  if (access === "owner") saved = Object.assign({}, task, stamp, { direction: direction_("direction" in task ? task.direction : old.direction) });
   else {
     saved = Object.assign({}, old);
     WORK_FIELDS.forEach((f) => { if (f in task) saved[f] = task[f]; });
@@ -794,6 +801,8 @@ function taskAccess_(creator, unit, actor) {
   if (creator === actor || !creator || !readUnits_().some((u) => u.name === creator)) return "owner";
   return String(unit).trim() === actor ? "work" : "";
 }
+
+function direction_(v) { return { gelen: "Gelen", giden: "Giden" }[normalize_(v)] || ""; }
 
 function isDone_(t) { return t.done === true || t.status === "Tamamlandı"; }
 
@@ -853,6 +862,7 @@ function shiftByRepeat_(iso, repeat) {
 function typesSheet_() {
   const headers = Object.values(TYPE_COLUMNS);
   const sheet = ensureSheet_(SHEET_TYPES, headers);
+  ensureColumns_(sheet, headers);
   if (sheet.getLastRow() < 2) {
     sheet.getRange(2, 1, DEFAULT_TYPES.length, headers.length).setValues(DEFAULT_TYPES.map(typeCells_));
     sheet.setColumnWidth(1, 200);
@@ -865,17 +875,18 @@ function typesSheet_() {
 }
 
 function typeMap_(sheet) { return columnsMap_(sheet, TYPE_COLUMNS, ["name", "visit", "list"]); }
-function typeCells_(t) { return [safeText_(t.name), t.visit ? "Evet" : "", safeText_(t.list.join("\n"))]; }
+function typeCells_(t) { return [safeText_(t.name), t.visit ? "Evet" : "", safeText_(t.list.join("\n")), t.dir ? "Evet" : ""]; }
 
 function readTypes_() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_TYPES);
-  if (!sheet || sheet.getLastRow() < 2) return DEFAULT_TYPES;
+  if (!sheet || sheet.getLastRow() < 2) return DEFAULT_TYPES.map((t) => Object.assign({ dir: false }, t));
   const map = typeMap_(sheet);
   return sheet.getDataRange().getValues().slice(1)
     .map((r) => ({
       name: String(r[map.name]).trim(),
       visit: r[map.visit] === true || normalize_(r[map.visit]) === "evet",
-      list: String(r[map.list]).split("\n").map((x) => x.trim()).filter(Boolean)
+      list: String(r[map.list]).split("\n").map((x) => x.trim()).filter(Boolean),
+      dir: "dir" in map && (r[map.dir] === true || normalize_(r[map.dir]) === "evet")
     }))
     .filter((t) => t.name);
 }
@@ -885,6 +896,7 @@ function saveType_(oldName, type, actor) {
   const saved = {
     name: String(type.name || "").trim().slice(0, 60),
     visit: type.visit === true,
+    dir: type.dir === true,
     list: (Array.isArray(type.list) ? type.list : []).map((x) => String(x).trim().slice(0, 300)).filter(Boolean).slice(0, 50)
   };
   if (!saved.name) throw new Error("İş türünün adı boş olamaz.");
@@ -896,6 +908,8 @@ function saveType_(oldName, type, actor) {
   if (clash > 0 && clash !== own) throw new Error("\"" + saved.name + "\" adında bir iş türü zaten var.");
 
   const row = own > 0 ? own : lastUsedRow_(sheet.getDataRange().getValues(), (r) => !String(r[map.name] || "").trim()) + 1;
+  // Yenilenmemiş eski sayfa bu alanı göndermez; kayıtlı ayar korunur
+  if (own > 0 && type.dir === undefined) saved.dir = normalize_(sheet.getRange(own, map.dir + 1).getValue()) === "evet";
   const cells = typeCells_(saved);
   Object.keys(TYPE_COLUMNS).forEach((f, i) => sheet.getRange(row, map[f] + 1).setValue(cells[i]));
 
@@ -1097,7 +1111,7 @@ function dailyMail_(data, name, today, force) {
   const section = (title, color, list) => !list.length ? "" :
     '<h3 style="margin:18px 0 6px;font-size:15px;color:' + color + '">' + title + " (" + list.length + ")</h3>" +
     tableHtml_(["İş", "Tarih", "Yer"], list.map((t) => [
-      "<b>" + escHtml_(t.title) + '</b><br><span style="color:#5d6b7e">' + escHtml_([t.id, t.type].filter(Boolean).join(" · ")) + "</span>",
+      "<b>" + escHtml_(t.title) + '</b><br><span style="color:#5d6b7e">' + escHtml_([t.id, t.type, t.direction].filter(Boolean).join(" · ")) + "</span>",
       dateTr_(t.due) + (t.startTime ? "<br>" + t.startTime + (t.endTime ? "–" + t.endTime : "") : ""),
       escHtml_([t.school, t.place].filter(Boolean).join(", "))
     ]));
@@ -1128,7 +1142,7 @@ function reportMail_(data, today) {
     tableHtml_(["Kişi", "Tamamlanan", "Açık", "Geciken"], names.map((n) => [escHtml_(n)].concat([done, open, late].map((l) => l.filter((t) => t.unit === n).length)))) +
     '<h3 style="margin:18px 0 6px;font-size:15px">Tamamlanan işler</h3>' +
     (done.length ? tableHtml_(["İş", "Görevli", "Tamamlanma", "Durum"], done.map((t) => [
-      "<b>" + escHtml_(t.title) + '</b><br><span style="color:#5d6b7e">' + escHtml_([t.id, t.type, t.school].filter(Boolean).join(" · ")) + "</span>",
+      "<b>" + escHtml_(t.title) + '</b><br><span style="color:#5d6b7e">' + escHtml_([t.id, t.type, t.direction, t.school].filter(Boolean).join(" · ")) + "</span>",
       escHtml_(t.unit), dateTr_(t.doneDate), !t.due ? "—" : t.doneDate <= t.due ? "Zamanında" : "Gecikmeli"
     ])) : "<p>Bu hafta tamamlanan iş yok.</p>");
   return { subject: "Haftalık Rapor: " + range + " | Tamamlanan İşler", html: pageHtml_("Haftalık rapor: " + range, body), ids: done.map((t) => t.id) };
@@ -1155,7 +1169,7 @@ function calendarMail_(id, me) {
   if (!t.due) throw new Error("Takvime eklemek için göreve önce bir tarih girin.");
   const when = eventTimes_(t);
   const place = [t.school, t.place].filter(Boolean).join(", ");
-  const info = [t.id + " · " + t.type, "Görevli: " + t.unit, t.count ? "Öğrenci sayısı: " + t.count : "", t.contact ? "İrtibat: " + t.contact : "", t.note ? "Not: " + t.note : "", PAGE_URL].filter(Boolean).join("\n");
+  const info = [[t.id, t.type, t.direction].filter(Boolean).join(" · "), "Görevli: " + t.unit, t.count ? "Öğrenci sayısı: " + t.count : "", t.contact ? "İrtibat: " + t.contact : "", t.note ? "Not: " + t.note : "", PAGE_URL].filter(Boolean).join("\n");
   const q = { path: "/calendar/action/compose", rru: "addevent", subject: t.title, startdt: when.start, enddt: when.end, location: place, body: info };
   if (when.allDay) q.allday = "true";
   const link = "https://outlook.office.com/calendar/deeplink/compose?" + Object.keys(q).filter((k) => q[k]).map((k) => k + "=" + encodeURIComponent(q[k])).join("&");

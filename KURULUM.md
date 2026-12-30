@@ -36,7 +36,7 @@ Kullanmaya başladıktan sonra adları sayfadaki **Ekibi yönet** penceresinden 
 Yönetici ayrımı yoktur: herkes görev açar, bütün görevleri görür, ekibi ve iş türlerini yönetir.
 Bir görevi yalnızca açan kişi düzenler ve siler.
 Görevi ve alt işlerini yalnızca görevlendirilen kişi tamamlar; bu kişi durumu ve notu da günceller. Yorumu herkes yazabilir. Silinen görevin kaydı **Geçmiş** sayfasında kalır.
-İş türleri sayfadaki **İş türleri** penceresinden eklenir ve düzenlenir; adı değişen türdeki görevler yeni ada taşınır.
+İş türleri sayfadaki **İş türleri** penceresinden eklenir ve düzenlenir; adı değişen türdeki görevler yeni ada taşınır. Bir türde **Gelen / Giden ayrımı olsun** işaretlenirse o türün görevlerinde yön seçilir ve listede süzülebilir.
 Her değişiklik, yapan kişinin adıyla görevin geçmişine yazılır. Bir kişinin şifresini sayfada yalnızca kendisi değiştirir;
 unutulursa E-Tablodaki **2. Kişi şifresi belirle** menüsü kullanılır. Bu menüyü E-Tabloyu düzenleyebilen kişiler kullanabilir.
 

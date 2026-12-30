@@ -3,7 +3,7 @@
   "use strict";
 
   const FIELD_LABELS = {
-    type: "İş türü", assigned: "Atama tarihi", unit: "Görevli", title: "Tanım", priority: "Öncelik", due: "Tarih",
+    type: "İş türü", direction: "Gelen / Giden", assigned: "Atama tarihi", unit: "Görevli", title: "Tanım", priority: "Öncelik", due: "Tarih",
     startTime: "Başlangıç saati", endTime: "Bitiş saati", school: "Okul", place: "Yer", count: "Öğrenci sayısı",
     contact: "İrtibat", status: "Durum", doneDate: "Tamamlanma", note: "Not", repeat: "Tekrar", link: "Bağlantı"
   };
@@ -124,7 +124,7 @@
         { startTime: "09:30", endTime: "11:00", school: "Örnek Kolej", place: "Okulun konferans salonu", count: "80" }],
       [B, "Tasarım ve baskı", "Bölüm broşürlerinin baskıya verilmesi", "Yüksek", -10, 1, "Devam Ediyor", {}],
       [A, "Fuar ve tanıtım günü", "Üniversite tanıtım fuarı standı", "Yüksek", -7, 12, "Atandı",
-        { startTime: "10:00", endTime: "17:00", place: "Fuar alanı" }],
+        { startTime: "10:00", endTime: "17:00", place: "Fuar alanı", direction: "Giden" }],
       [A, "Kampüs turu", "Aday öğrenci ve veli kampüs turu", "Orta", -12, -5, "Tamamlandı",
         { startTime: "14:00", endTime: "15:30", place: "Ana giriş", count: "20" }],
       [B, "Lise ziyareti", "Örnek Meslek Lisesi ziyareti", "Orta", -14, -7, "Tamamlandı",
@@ -136,7 +136,7 @@
     const tasks = rows.map(([unit, type, title, priority, a, d, status, extra], i) => ({
       id: cfg.idPrefix + String(i + 1).padStart(4, "0"), type, unit, title, priority, assigned: workday(a), due: workday(d), status,
       done: status === "Tamamlandı", doneDate: status === "Tamamlandı" ? workday(d) : "",
-      startTime: "", endTime: "", school: "", place: "", count: "", contact: "", note: "", repeat: "", link: "",
+      startTime: "", endTime: "", school: "", place: "", count: "", contact: "", direction: "", note: "", repeat: "", link: "",
       updatedAt: "", updatedBy: "", createdBy: [A, B, C][i % 3], ...extra
     }));
     const subs = [];
@@ -149,7 +149,7 @@
     return {
       tasks, subs,
       unitInfo: [A, B, C].map((name) => ({ name, email: "" })),
-      types: defaultTypes(cfg),
+      types: defaultTypes(cfg).map((t) => ({ ...t, dir: t.name === "Fuar ve tanıtım günü" })),
       history: [{ at: new Date(Date.now() - 86400000).toISOString(), by: A, id: "T-0001", action: "Yorum", detail: "Okul saati teyit etti, salon ayrıldı." }]
     };
   }
@@ -199,7 +199,7 @@
       const u = people.find((x) => x.name === this.userName) || people[0];
       this.me = { name: u.name };
       const c = JSON.parse(JSON.stringify(this.data));
-      return { me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types,
+      return { me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types.map((t) => ({ ...t, dir: !!t.dir })),
         mail: c.mail || { daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", last: {} }, units: c.unitInfo.map((x) => x.name) };
     }
 
@@ -290,7 +290,7 @@
       const key = (x) => String(x).toLocaleLowerCase("tr-TR").trim();
       const list = this.data.types;
       if (list.some((t) => key(t.name) === key(type.name) && t.name !== oldName)) throw new Error(`"${type.name}" adında bir iş türü zaten var.`);
-      const saved = { name: type.name, visit: !!type.visit, list: [...type.list] };
+      const saved = { name: type.name, visit: !!type.visit, dir: !!type.dir, list: [...type.list] };
       let renamed = 0;
       if (oldName) {
         list[list.findIndex((t) => t.name === oldName)] = saved;

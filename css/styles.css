@@ -23,6 +23,8 @@
   --progress: #2a78d6;
   --progress-text: #1c5cab;
   --progress-bg: #e3eefb;
+  --dir-out-text: #6a3fb5;
+  --dir-out-bg: #f0eafb;
   --critical: #d03b3b;
   --critical-text: #b42323;
   --critical-bg: #fcebeb;
@@ -59,6 +61,8 @@
     --progress: #3987e5;
     --progress-text: #86b6ef;
     --progress-bg: #142a44;
+    --dir-out-text: #c3abf2;
+    --dir-out-bg: #2b2144;
     --critical-text: #f08080;
     --critical-bg: #3a1a1c;
     --warn-text: #e8b84a;
@@ -89,6 +93,8 @@
   --progress: #3987e5;
   --progress-text: #86b6ef;
   --progress-bg: #142a44;
+  --dir-out-text: #c3abf2;
+  --dir-out-bg: #2b2144;
   --critical-text: #f08080;
   --critical-bg: #3a1a1c;
   --warn-text: #e8b84a;
@@ -356,6 +362,9 @@ table.tasks { width: 100%; border-collapse: collapse; }
 .t-id { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
 .t-title { font-weight: 600; }
 .t-note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.dir { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 6px; padding: 0 6px; margin-right: 6px; white-space: nowrap; }
+.dir-in { color: var(--progress-text); background: var(--progress-bg); }
+.dir-out { color: var(--dir-out-text); background: var(--dir-out-bg); }
 .unit-cell { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 
 /* Yuvarlak onay kutusu */

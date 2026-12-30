@@ -99,12 +99,18 @@
 
   function typeInfo(name) { return state.types.find((x) => x.name === name); }
   function typeNames() { return state.types.map((x) => x.name); }
+  function hasDir(type) { return !!(typeInfo(type) || {}).dir; }
+  function dirHtml(t) {
+    if (!t.direction || !hasDir(t.type)) return "";
+    return `<span class="dir ${t.direction === "Gelen" ? "dir-in" : "dir-out"}">${t.direction === "Gelen" ? "↓" : "↑"} ${esc(t.direction)}</span>`;
+  }
   function isVisit(type) { return !!(typeInfo(type) || {}).visit; }
 
   // Okul, yer ve öğrenci sayısı tek satırda
   function visitHtml(t) {
     const parts = [t.type, t.school && !t.title.includes(t.school) ? t.school : "", t.place, t.count ? `${t.count} öğrenci` : ""].filter(Boolean);
-    return parts.length ? `<div class="t-note">${esc(parts.join(" · "))}</div>` : "";
+    const dir = dirHtml(t);
+    return parts.length || dir ? `<div class="t-note">${dir}${esc(parts.join(" · "))}</div>` : "";
   }
 
   function isActive(t) { return t.status !== "İptal"; }
@@ -272,6 +278,7 @@
     $("#unitFilter").value = unit;
     $("#statusFilter").value = status;
     $("#typeFilter").value = "";
+    $("#dirFilter").value = "";
     $("#overdueOnly").checked = overdue;
     $("#hideDone").checked = hideDone;
     $("#search").value = "";
@@ -434,6 +441,7 @@
     const unit = $("#unitFilter").value;
     const status = $("#statusFilter").value;
     const type = $("#typeFilter").value;
+    const dir = $("#dirFilter").value;
     const overdueOnly = $("#overdueOnly").checked;
     const hideDone = $("#hideDone").checked;
     const { key, desc } = state.sort;
@@ -443,9 +451,10 @@
       .filter((t) => !unit || t.unit === unit)
       .filter((t) => !status || t.status === status)
       .filter((t) => !type || t.type === type)
+      .filter((t) => !dir || (t.direction === dir && hasDir(t.type)))
       .filter((t) => !overdueOnly || isLate(t))
       .filter((t) => !hideDone || !t.done || status === "Tamamlandı") // durum açıkça seçildiyse tamamlananlar görünür
-      .filter((t) => !q || [t.id, t.title, t.note, t.unit, t.type, t.school, t.place, t.contact].join(" ").toLocaleLowerCase("tr-TR").includes(q))
+      .filter((t) => !q || [t.id, t.title, t.note, t.unit, t.type, hasDir(t.type) ? t.direction : "", t.school, t.place, t.contact].join(" ").toLocaleLowerCase("tr-TR").includes(q))
       .sort((a, b) => {
         let va = a[key] ?? "", vb = b[key] ?? "";
         if (key === "priority") { va = prioRank(va); vb = prioRank(vb); }
@@ -623,7 +632,7 @@
         <div class="ag-meta">
           ${tr ? `<span class="t-time">${esc(tr)}</span>` : ""}
           <span class="unit-cell">${avatar(t.unit, true)}${esc(t.unit)}</span>
-          ${t.place ? `<span>${esc(t.place)}</span>` : ""}${t.count ? `<span>${esc(t.count)} öğrenci</span>` : ""}
+          ${dirHtml(t)}${t.place ? `<span>${esc(t.place)}</span>` : ""}${t.count ? `<span>${esc(t.count)} öğrenci</span>` : ""}
           ${info ? `<span class="due-rel ${info.cls}">${info.text}</span>` : ""}
         </div>
       </div>
@@ -780,7 +789,7 @@
   function readUrlFilters() {
     const p = new URLSearchParams(location.search);
     return {
-      unit: p.get("kisi") || "", status: p.get("durum") || "", q: p.get("ara") || "", type: p.get("tur") || "",
+      unit: p.get("kisi") || "", status: p.get("durum") || "", q: p.get("ara") || "", type: p.get("tur") || "", dir: p.get("yon") || "",
       overdue: p.get("geciken") === "1", hideDone: p.get("gizle") !== "0", view: p.get("gorunum") || ""
     };
   }
@@ -790,6 +799,7 @@
     const set = (k, v) => { if (v) p.set(k, v); };
     set("kisi", $("#unitFilter").value);
     set("tur", $("#typeFilter").value);
+    set("yon", $("#dirFilter").value);
     set("durum", $("#statusFilter").value);
     set("ara", $("#search").value.trim());
     set("geciken", $("#overdueOnly").checked ? "1" : "");
@@ -832,6 +842,8 @@
     fillSelect($("#unitFilter"), state.units, "Tüm ekip");
     fillSelect($("#statusFilter"), cfg.statuses, "Tüm durumlar");
     fillSelect($("#typeFilter"), typeNames(), "Tüm iş türleri");
+    $("#dirFilter").hidden = !state.types.some((x) => x.dir);
+    if ($("#dirFilter").hidden) $("#dirFilter").value = "";
     if (!state.filtersReady) { state.filtersReady = true; $("#unitFilter").value = ""; }
     if (state.urlFilters) {
       const f = state.urlFilters;
@@ -839,6 +851,7 @@
       if (state.units.includes(f.unit)) $("#unitFilter").value = f.unit;
       if (cfg.statuses.includes(f.status)) $("#statusFilter").value = f.status;
       if (typeInfo(f.type)) $("#typeFilter").value = f.type;
+      if (!$("#dirFilter").hidden && ["Gelen", "Giden"].includes(f.dir)) $("#dirFilter").value = f.dir;
       $("#search").value = f.q;
       $("#overdueOnly").checked = f.overdue;
       $("#hideDone").checked = f.hideDone;
@@ -1211,7 +1224,7 @@
       const n = state.tasks.filter((t) => t.type === x.name).length;
       return `<tr class="${state.typeEdit === x.name ? "editing" : ""}" data-type="${esc(x.name)}">
         <td>${esc(x.name)}</td>
-        <td>${x.visit ? "Okul alanları" : '<span class="muted">—</span>'}${x.list.length ? ` · ${x.list.length} hazır alt iş` : ""}</td>
+        <td>${[x.visit ? "Okul alanları" : "", x.dir ? "Gelen / Giden" : "", x.list.length ? `${x.list.length} hazır alt iş` : ""].filter(Boolean).join(" · ") || '<span class="muted">—</span>'}</td>
         <td class="num">${n}</td>
         <td class="acts">
           <button type="button" class="btn small ghost" data-action="type-edit">Düzenle</button>
@@ -1227,6 +1240,8 @@
     state.typeEdit = x ? x.name : null;
     $("#typeName").value = x ? x.name : "";
     $("#typeVisit").checked = !!x && x.visit;
+    $("#typeDir").checked = !!x && !!x.dir;
+    $("#typeDirRow").hidden = !state.types.some((y) => "dir" in y); // E-Tablodaki kod eski sürümse gelmez
     $("#typeList").value = x ? x.list.join("\n") : "";
     $("#typeFormTitle").textContent = x ? `"${x.name}" türünü düzenle` : "Yeni iş türü ekle";
     $("#typeSubmit").textContent = x ? "Değişiklikleri kaydet" : "Türü ekle";
@@ -1239,7 +1254,7 @@
     ev.preventDefault();
     typesError("");
     const type = {
-      name: $("#typeName").value.trim(), visit: $("#typeVisit").checked,
+      name: $("#typeName").value.trim(), visit: $("#typeVisit").checked, dir: $("#typeDir").checked,
       list: $("#typeList").value.split("\n").map((x) => x.trim()).filter(Boolean)
     };
     if (!type.name) { typesError("İş türünün adını yazın."); return; }
@@ -1294,11 +1309,16 @@
 
   // ---- Form -------------------------------------------------------------------
 
-  const FORM_FIELDS = ["type", "school", "place", "count", "contact", "title", "unit", "priority", "assigned", "due", "startTime", "endTime", "status", "doneDate", "note", "repeat", "link"];
+  const FORM_FIELDS = ["type", "direction", "school", "place", "count", "contact", "title", "unit", "priority", "assigned", "due", "startTime", "endTime", "status", "doneDate", "note", "repeat", "link"];
 
   function updateVisitFields() {
     const form = $("#taskForm"), on = isVisit(form.type.value);
     document.querySelectorAll("#taskForm [data-visit]").forEach((el) => { el.hidden = !on; });
+    // Yeni görevde seçim zorunludur; ayrım açılmadan önceki görevler seçimsiz de kaydedilebilir
+    const dir = hasDir(form.type.value);
+    document.querySelector("#taskForm [data-dir]").hidden = !dir;
+    form.direction.required = dir && !state.editingId;
+    if (!dir) form.direction.value = "";
   }
 
   // Yeni karşılamada okul adı girilince tanım kendiliğinden yazılır; elle yazılana dokunulmaz
@@ -1443,7 +1463,7 @@
 
   function exportCsv() {
     const rows = filteredTasks();
-    const cols = [["id", "GörevNo"], ["assigned", "AtamaTarihi"], ["unit", "Görevli"], ["type", "İşTürü"], ["school", "Okul"], ["place", "Yer"], ["count", "ÖğrenciSayısı"], ["contact", "İrtibat"], ["title", "GörevTanımı"],
+    const cols = [["id", "GörevNo"], ["assigned", "AtamaTarihi"], ["unit", "Görevli"], ["type", "İşTürü"], ["direction", "GelenGiden"], ["school", "Okul"], ["place", "Yer"], ["count", "ÖğrenciSayısı"], ["contact", "İrtibat"], ["title", "GörevTanımı"],
       ["priority", "Öncelik"], ["due", "Tarih"], ["status", "Durum"], ["doneDate", "TamamlanmaTarihi"],
       ["late", "GecikmeGün"], ["subs", "AltİşDurumu"], ["repeat", "Tekrar"], ["note", "Not"], ["link", "Bağlantı"]];
     const today = todayIso();
@@ -1582,7 +1602,7 @@
   }
 
   function bindEvents() {
-    for (const id of ["#search", "#typeFilter", "#unitFilter", "#statusFilter", "#overdueOnly", "#hideDone"]) {
+    for (const id of ["#search", "#typeFilter", "#dirFilter", "#unitFilter", "#statusFilter", "#overdueOnly", "#hideDone"]) {
       $(id).addEventListener("input", renderFiltered);
     }
 
@@ -1830,6 +1850,7 @@
       "#heroRing", "#unitsBody", "#typesBody", "#subsList", "#histList", "#dayView", "#monthView", "#todayBody", "#ganttView", "#userName"]) $(id).innerHTML = "";
     $("#taskForm").reset();
     $("#search").value = "";
+    $("#dirFilter").value = "";
     $("#hideDone").checked = true;
     for (const id of ["#todayBtn", "#refreshBtn", "#lockBtn", "#pwBtn", "#mailBtn"]) $(id).hidden = true;
     $("#lockPw").value = "";
