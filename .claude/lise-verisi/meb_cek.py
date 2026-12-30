@@ -114,7 +114,8 @@ def resmi_cek(ist, il, plaka):
             gorulen.add(kod)
             if len(parca) != 3 or not kod.isdigit():
                 raise Hata('%s: beklenmeyen satır: %s' % (il, s))
-            if s['YOL'].split('/')[0].lstrip('0') != str(plaka):  # il adı kısaltılmış olabiliyor (AFYON), plaka kesindir
+            # İl adı kısaltılmış (AFYON), bağlantı da eski ilin plakasıyla kalmış (Batman'da 21) olabiliyor; biri tutmalı
+            if s['YOL'].split('/')[0].lstrip('0') != str(plaka) and fold(parca[0]) != fold(il):
                 raise Hata('%s istendi, %s geldi' % (il, parca[0]))
             ad = ' '.join(parca[2].split())
             if lise_mi(ad):
