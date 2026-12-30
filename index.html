@@ -208,9 +208,12 @@
         <label>İş türü
           <select name="type"></select>
         </label>
-        <label>Görevli
-          <select name="unit" required></select>
-        </label>
+        <fieldset class="full who">
+          <legend>Görevli</legend>
+          <div id="whoList" class="who-list"></div>
+          <p id="whoHint" class="who-hint"></p>
+          <input type="hidden" name="unit">
+        </fieldset>
         <label class="full" data-dir hidden>Gelen mi, giden mi?
           <select name="direction"><option value="">Seçin</option><option>Gelen</option><option>Giden</option></select>
         </label>

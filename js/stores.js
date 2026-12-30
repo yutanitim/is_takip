@@ -8,6 +8,9 @@
     contact: "İrtibat", status: "Durum", doneDate: "Tamamlanma", note: "Not", repeat: "Tekrar", link: "Bağlantı"
   };
 
+  // Görevli alanı bir ya da virgülle ayrılmış birden fazla kişidir
+  function people(unit) { return String(unit || "").split(",").map((x) => x.trim()).filter(Boolean); }
+
   function pad(n) { return String(n).padStart(2, "0"); }
   function isoOf(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
   function todayIso() { return isoOf(new Date()); }
@@ -72,7 +75,7 @@
     async load() {
       const d = await this.post({ action: "load" });
       this.me = d.me;
-      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs, types: d.types, mail: d.mail };
+      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs, types: d.types, mail: d.mail, multi: !!d.multi };
     }
 
     async changePassword(current, next) { this.session = (await this.post({ action: "password", current, next })).session; return this.session; }
@@ -123,7 +126,7 @@
       [A, "Lise ziyareti", "Örnek Kolej ziyareti ve sunum", "Orta", -4, 5, "Atandı",
         { startTime: "09:30", endTime: "11:00", school: "Örnek Kolej", place: "Okulun konferans salonu", count: "80" }],
       [B, "Tasarım ve baskı", "Bölüm broşürlerinin baskıya verilmesi", "Yüksek", -10, 1, "Devam Ediyor", {}],
-      [A, "Fuar ve tanıtım günü", "Üniversite tanıtım fuarı standı", "Yüksek", -7, 12, "Atandı",
+      [`${A}, ${C}`, "Fuar ve tanıtım günü", "Üniversite tanıtım fuarı standı", "Yüksek", -7, 12, "Atandı",
         { startTime: "10:00", endTime: "17:00", place: "Fuar alanı", direction: "Giden" }],
       [A, "Kampüs turu", "Aday öğrenci ve veli kampüs turu", "Orta", -12, -5, "Tamamlandı",
         { startTime: "14:00", endTime: "15:30", place: "Ana giriş", count: "20" }],
@@ -179,13 +182,13 @@
     // Kod.gs'teki yetki kuralının aynısı: "owner" her şeyi, "work" durum, not ve alt iş işaretini değiştirir
     access(t, level) {
       const c = t.createdBy;
-      const a = !c || c === this.me.name || !this.data.unitInfo.some((u) => u.name === c) ? "owner" : t.unit === this.me.name ? "work" : "";
+      const a = !c || c === this.me.name || !this.data.unitInfo.some((u) => u.name === c) ? "owner" : people(t.unit).includes(this.me.name) ? "work" : "";
       if (!a || (level === "owner" && a !== "owner")) throw new Error(`Bu görevi yalnızca açan kişi (${c}) düzenleyebilir.`);
-      if (level === "done" && t.unit !== this.me.name) throw new Error(`Alt işi yalnızca görevlendirilen kişi (${t.unit}) tamamlayabilir.`);
+      if (level === "done" && !people(t.unit).includes(this.me.name)) throw new Error(`Alt işi yalnızca görevlendirilen kişi (${t.unit}) tamamlayabilir.`);
       return a;
     }
     checkDone(old, next) {
-      if (next.done && !(old && old.done) && next.unit !== this.me.name) throw new Error(`Görevi yalnızca görevlendirilen kişi (${next.unit}) tamamlayabilir.`);
+      if (next.done && !(old && old.done) && !people(next.unit).includes(this.me.name)) throw new Error(`Görevi yalnızca görevlendirilen kişi (${next.unit}) tamamlayabilir.`);
     }
     log(id, action, detail) {
       const e = { at: new Date().toISOString(), by: this.me.name, id: id || "", action, detail: detail || "" };
@@ -199,7 +202,7 @@
       const u = people.find((x) => x.name === this.userName) || people[0];
       this.me = { name: u.name };
       const c = JSON.parse(JSON.stringify(this.data));
-      return { me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types.map((t) => ({ ...t, dir: !!t.dir })),
+      return { multi: true, me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types.map((t) => ({ ...t, dir: !!t.dir })),
         mail: c.mail || { daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", last: {} }, units: c.unitInfo.map((x) => x.name) };
     }
 
@@ -234,7 +237,7 @@
       if (String(base || "") !== String(old.updatedAt || "")) throw conflictError(old.updatedBy, old.updatedAt);
       const next = this.access(old) === "owner" ? { ...task } : { ...old, status: task.status, done: task.done, doneDate: task.doneDate, note: task.note };
       this.checkDone(old, next);
-      if (old.done && next.done && old.unit !== this.me.name) next.doneDate = old.doneDate;
+      if (old.done && next.done && !people(old.unit).includes(this.me.name)) next.doneDate = old.doneDate;
       next.updatedAt = new Date().toISOString();
       next.updatedBy = this.me.name;
       next.createdBy = old.createdBy;
@@ -271,7 +274,7 @@
       if (oldName) {
         const i = list.findIndex((u) => u.name === oldName);
         list[i] = saved;
-        this.data.tasks.forEach((t) => { if (t.unit === oldName) { t.unit = saved.name; renamed++; } if (t.createdBy === oldName) t.createdBy = saved.name; });
+        this.data.tasks.forEach((t) => { if (people(t.unit).includes(oldName)) { t.unit = people(t.unit).map((p) => p === oldName ? saved.name : p).join(", "); renamed++; } if (t.createdBy === oldName) t.createdBy = saved.name; });
         if (this.me.name === oldName) { this.me = { name: saved.name }; this.userName = saved.name; }
       } else list.push(saved);
       this.persist();
@@ -280,7 +283,7 @@
 
     async deleteUnit(name) {
       if (name === this.me.name) throw new Error("Kendi kaydınızı silemezsiniz.");
-      const n = this.data.tasks.filter((t) => t.unit === name).length;
+      const n = this.data.tasks.filter((t) => people(t.unit).includes(name)).length;
       if (n) throw new Error(`${name} adına kayıtlı ${n} iş var. Önce bu işleri başka birine atayın.`);
       this.data.unitInfo = this.data.unitInfo.filter((u) => u.name !== name);
       this.persist();
@@ -339,5 +342,5 @@
     }
   }
 
-  window.IsTakip = { SheetsStore, DemoStore, todayIso, defaultTypes };
+  window.IsTakip = { SheetsStore, DemoStore, todayIso, defaultTypes, people };
 })();

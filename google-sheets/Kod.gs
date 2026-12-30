@@ -307,7 +307,7 @@ function doPost(e) {
     const me = checkSession_(body.session);
     const actor = me.name;
     if (body.action === "load") {
-      return Object.assign({ ok: true, me: { name: me.name }, mail: mailSettings_() }, readAll_());
+      return Object.assign({ ok: true, me: { name: me.name }, mail: mailSettings_(), multi: true }, readAll_());
     }
     if (body.action === "history") return { ok: true, entries: readLog_(body.id) };
 
@@ -587,12 +587,13 @@ function countTasksOfUnit_(name) {
   const sheet = tasksSheet_();
   const map = headerMap_(sheet);
   return sheet.getDataRange().getValues().slice(1)
-    .filter((r) => !isEmptyRow_(r, map) && String(r[map.unit]) === name).length;
+    .filter((r) => !isEmptyRow_(r, map) && has_(r[map.unit], name)).length;
 }
 
 function saveUnit_(oldName, unit, actor) {
   const name = String((unit && unit.name) || "").trim();
   if (!name) throw new Error("Ad soyad boş olamaz.");
+  if (name.indexOf(",") >= 0) throw new Error("Ad soyadda virgül kullanılamaz.");
   const sheet = unitsSheet_();
   const map = unitMap_(sheet);
 
@@ -620,7 +621,7 @@ function saveUnit_(oldName, unit, actor) {
       const tm = headerMap_(ts);
       const tv = ts.getDataRange().getValues();
       tv.forEach((r, i) => {
-        if (i > 0 && String(r[tm.unit]) === oldName) { ts.getRange(i + 1, tm.unit + 1).setValue(name); renamed++; }
+        if (i > 0 && has_(r[tm.unit], oldName)) { ts.getRange(i + 1, tm.unit + 1).setValue(joinPeople_(people_(r[tm.unit]).map((p) => p === oldName ? name : p))); renamed++; }
         if (i > 0 && String(r[tm.createdBy]) === oldName) ts.getRange(i + 1, tm.createdBy + 1).setValue(name);
       });
     }
@@ -730,7 +731,7 @@ function addTask_(task, actor, creator) {
   Object.keys(creatorsFromLog_()).forEach((id) => { max = Math.max(max, parseInt(id.replace(/\D/g, ""), 10) || 0); });
 
   const saved = Object.assign({}, task, {
-    direction: direction_(task.direction),
+    direction: direction_(task.direction), unit: joinPeople_(people_(task.unit)),
     id: ID_PREFIX + ("000" + (max + 1)).slice(-4), updatedAt: new Date().toISOString(), updatedBy: actor,
     createdBy: creator || actor
   });
@@ -760,7 +761,7 @@ function updateTask_(task, base, actor) {
   if (!access) throw new Error(accessText_(old.createdBy));
   const stamp = { id: old.id, updatedAt: new Date().toISOString(), updatedBy: actor, createdBy: old.createdBy || "" };
   let saved, skip = ["id", "createdBy"];
-  if (access === "owner") saved = Object.assign({}, task, stamp, { direction: direction_("direction" in task ? task.direction : old.direction) });
+  if (access === "owner") saved = Object.assign({}, task, stamp, { unit: joinPeople_(people_(task.unit)), direction: direction_("direction" in task ? task.direction : old.direction) });
   else {
     saved = Object.assign({}, old);
     WORK_FIELDS.forEach((f) => { if (f in task) saved[f] = task[f]; });
@@ -768,7 +769,7 @@ function updateTask_(task, base, actor) {
     skip = Object.keys(map).filter((f) => WORK_FIELDS.concat("updatedAt", "updatedBy").indexOf(f) < 0);
   }
   checkDone_(old, saved, actor);
-  if (isDone_(old) && isDone_(saved) && String(old.unit).trim() !== actor) saved.doneDate = old.doneDate;
+  if (isDone_(old) && isDone_(saved) && !has_(old.unit, actor)) saved.doneDate = old.doneDate;
   // Yalnızca uygulamanın yönettiği sütunlara yazılır; diğer sütunlar (ör. formüller) korunur.
   writeFields_(sheet, idx + 1, map, saved, skip);
 
@@ -799,8 +800,13 @@ const WORK_FIELDS = ["status", "done", "doneDate", "note"];
 function taskAccess_(creator, unit, actor) {
   creator = String(creator || "").trim();
   if (creator === actor || !creator || !readUnits_().some((u) => u.name === creator)) return "owner";
-  return String(unit).trim() === actor ? "work" : "";
+  return has_(unit, actor) ? "work" : "";
 }
+
+// Görevli hücresinde bir ya da virgülle ayrılmış birden fazla kişi bulunur. Görevlilerden biri tamamlayınca görev biter.
+function people_(v) { return String(v || "").split(",").map((x) => x.trim()).filter((x, i, a) => x && a.indexOf(x) === i); }
+function joinPeople_(list) { return list.filter((x, i, a) => a.indexOf(x) === i).join(", "); }
+function has_(unit, name) { return people_(unit).indexOf(String(name).trim()) >= 0; }
 
 function direction_(v) { return { gelen: "Gelen", giden: "Giden" }[normalize_(v)] || ""; }
 
@@ -808,7 +814,7 @@ function isDone_(t) { return t.done === true || t.status === "Tamamlandı"; }
 
 // old boşsa yeni görevdir. Açan kişi tamamlanmış görevi yeniden açabilir.
 function checkDone_(old, next, actor) {
-  if (isDone_(next) && !(old && isDone_(old)) && String(next.unit).trim() !== actor) {
+  if (isDone_(next) && !(old && isDone_(old)) && !has_(next.unit, actor)) {
     throw new Error("Görevi yalnızca görevlendirilen kişi (" + next.unit + ") tamamlayabilir.");
   }
 }
@@ -819,7 +825,7 @@ function needTask_(taskId, actor, level) {
   const r = sheet.getDataRange().getValues().find((x, i) => i > 0 && String(x[map.id]) === String(taskId));
   if (!r) throw new Error(taskId + " numaralı görev bulunamadı.");
   const access = taskAccess_(r[map.createdBy], r[map.unit], actor);
-  if (level === "done" && String(r[map.unit]).trim() !== actor) throw new Error("Alt işi yalnızca görevlendirilen kişi (" + r[map.unit] + ") tamamlayabilir.");
+  if (level === "done" && !has_(r[map.unit], actor)) throw new Error("Alt işi yalnızca görevlendirilen kişi (" + r[map.unit] + ") tamamlayabilir.");
   if (!access || (level === "owner" && access !== "owner")) throw new Error(accessText_(r[map.createdBy]));
   return access;
 }
@@ -1099,12 +1105,12 @@ function tableHtml_(heads, rows) {
 
 // Yapılacak iş yoksa null döner ve e-posta gitmez (force: deneme gönderimi)
 function dailyMail_(data, name, today, force) {
-  const mine = data.tasks.filter((t) => t.unit === name && isOpen_(t) && t.due)
+  const mine = data.tasks.filter((t) => has_(t.unit, name) && isOpen_(t) && t.due)
     .sort((a, b) => (a.due + (a.startTime || "99")).localeCompare(b.due + (b.startTime || "99")));
   const late = mine.filter((t) => t.due < today), now = mine.filter((t) => t.due === today);
   const soon = mine.filter((t) => t.due > today && t.due <= addDays_(today, 3));
   const own = {};
-  data.tasks.forEach((t) => { if (t.unit === name && isOpen_(t)) own[t.id] = t; });
+  data.tasks.forEach((t) => { if (has_(t.unit, name) && isOpen_(t)) own[t.id] = t; });
   const subs = data.subs.filter((s) => own[s.taskId] && !s.done && s.due && s.due <= today);
   if (!force && !late.length && !now.length && !soon.length && !subs.length) return null;
 
@@ -1137,9 +1143,10 @@ function reportMail_(data, today) {
   const open = data.tasks.filter(isOpen_), late = open.filter((t) => t.due && t.due < today);
   const range = rangeTr_(start, today);
 
-  const names = data.units.concat(done.map((t) => t.unit)).filter((n, i, a) => n && a.indexOf(n) === i);
+  const names = data.units.concat(...done.map((t) => people_(t.unit))).filter((n, i, a) => n && a.indexOf(n) === i);
   const body = "<p><b>" + done.length + "</b> iş tamamlandı. Açık iş: <b>" + open.length + "</b>, geciken: <b>" + late.length + "</b>.</p>" +
-    tableHtml_(["Kişi", "Tamamlanan", "Açık", "Geciken"], names.map((n) => [escHtml_(n)].concat([done, open, late].map((l) => l.filter((t) => t.unit === n).length)))) +
+    tableHtml_(["Kişi", "Tamamlanan", "Açık", "Geciken"], names.map((n) => [escHtml_(n)].concat([done, open, late].map((l) => l.filter((t) => has_(t.unit, n)).length)))) +
+    (done.concat(open).some((t) => people_(t.unit).length > 1) ? '<p style="color:#5d6b7e;font-size:13px">Birden fazla görevlisi olan iş, her görevlinin satırında sayılır.</p>' : "") +
     '<h3 style="margin:18px 0 6px;font-size:15px">Tamamlanan işler</h3>' +
     (done.length ? tableHtml_(["İş", "Görevli", "Tamamlanma", "Durum"], done.map((t) => [
       "<b>" + escHtml_(t.title) + '</b><br><span style="color:#5d6b7e">' + escHtml_([t.id, t.type, t.direction, t.school].filter(Boolean).join(" · ")) + "</span>",

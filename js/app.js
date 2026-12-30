@@ -2,7 +2,7 @@
   "use strict";
 
   const cfg = window.APP_CONFIG;
-  const { SheetsStore, DemoStore, todayIso, defaultTypes } = window.IsTakip;
+  const { SheetsStore, DemoStore, todayIso, defaultTypes, people } = window.IsTakip;
   const $ = (sel) => document.querySelector(sel);
 
   const state = {
@@ -206,9 +206,19 @@
 
   // ---- Yetki: görevi açan düzenler, görevli tamamlar, diğerleri görür (Kod.gs aynı kuralı uygular) ----
 
+  function isMine(t) { return people(t.unit).includes(state.me.name); }
+
+  // Görevlilerin simgeleri ve adları
+  function avatars(t) { const list = people(t.unit); return list.length > 1 ? `<span class="avs">${list.map((u) => avatar(u, true)).join("")}</span>` : avatar(t.unit, true); }
+  function isWholeTeam(unit) { const list = people(unit); return state.units.length > 1 && state.units.every((u) => list.includes(u)); }
+  function whoHtml(t) {
+    const names = isWholeTeam(t.unit) ? "Tüm ekip" : people(t.unit).map((u) => `<span>${esc(u)}</span>`).join(", ");
+    return `<span class="unit-cell" title="${esc(t.unit)}">${avatars(t)}<span class="who-names">${names}</span></span>`;
+  }
+
   function canEdit(t) { return !t.createdBy || t.createdBy === state.me.name || !state.units.includes(t.createdBy); }
-  function canWork(t) { return canEdit(t) || t.unit === state.me.name; }
-  function canDone(t) { return t.unit === state.me.name; }
+  function canWork(t) { return canEdit(t) || isMine(t); }
+  function canDone(t) { return isMine(t); }
   // Tamamlamayı yalnızca görevli yapar; açan kişi tamamlanmış görevi yeniden açabilir
   function tickAttr(t) { return `${t.done ? "checked" : ""}${canDone(t) || (t.done && canEdit(t)) ? "" : ` disabled title="Yalnızca görevlendirilen kişi tamamlayabilir"`}`; }
   function openLabel(t) { return canWork(t) ? "Düzenle" : "Görüntüle"; }
@@ -356,9 +366,9 @@
 
   function renderUnitProgress() {
     const unitFilter = $("#unitFilter").value;
-    const units = [...new Set([...state.units, ...state.tasks.map((t) => t.unit).filter(Boolean)])];
+    const units = [...new Set([...state.units, ...state.tasks.flatMap((t) => people(t.unit))])];
     const rows = units.map((u) => {
-      const list = state.tasks.filter((t) => t.unit === u && isActive(t));
+      const list = state.tasks.filter((t) => people(t.unit).includes(u) && isActive(t));
       const n = { done: 0, prog: 0, late: 0, todo: 0 };
       list.forEach((t) => n[bucketOf(t)]++);
       const w = (x) => (list.length ? (x / list.length) * 100 : 0);
@@ -427,7 +437,7 @@
         <div class="cal ${calCls}"><div class="m">${MONTHS[+m - 1]}</div><div class="d">${+d}</div></div>
         <div style="min-width:0">
           <div class="up-title">${esc(t.title)}</div>
-          <div class="up-meta">${avatar(t.unit, true)}<span>${esc(t.unit)}</span>
+          <div class="up-meta">${avatars(t)}<span>${isWholeTeam(t.unit) ? "Tüm ekip" : esc(t.unit)}</span>
             <span class="due-rel ${info.cls}">${info.text}</span></div>
         </div>
       </li>`;
@@ -448,7 +458,7 @@
     const prioRank = (p) => { const i = cfg.priorities.indexOf(p); return i < 0 ? 99 : i; };
 
     return state.tasks
-      .filter((t) => !unit || t.unit === unit)
+      .filter((t) => !unit || people(t.unit).includes(unit))
       .filter((t) => !status || t.status === status)
       .filter((t) => !type || t.type === type)
       .filter((t) => !dir || (t.direction === dir && hasDir(t.type)))
@@ -472,7 +482,7 @@
         <td class="c-done"><input class="tick" type="checkbox" data-action="toggle" ${tickAttr(t)} aria-label="${esc(t.id)} tamamlandı"></td>
         <td class="t-id">${esc(t.id)}</td>
         <td class="c-title"><div class="t-title">${esc(t.title)}${linkHtml(t)}${repeatHtml(t)}</div>${visitHtml(t)}${t.note ? `<div class="t-note">${esc(t.note)}</div>` : ""}${subProgressHtml(t, true)}</td>
-        <td><span class="unit-cell">${avatar(t.unit, true)}${esc(t.unit)}</span></td>
+        <td>${whoHtml(t)}</td>
         <td>${prioHtml(t.priority)}</td>
         <td>${dueHtml(t)}</td>
         <td>${statusHtml(t.status)}</td>
@@ -511,7 +521,7 @@
             </div>
             ${visitHtml(t)}
             <div class="card-foot">
-              <span class="unit-cell">${avatar(t.unit, true)}${esc(t.unit)}</span>
+              ${whoHtml(t)}
               ${prioHtml(t.priority)}
             </div>
             <div class="card-foot">
@@ -602,7 +612,7 @@
       const subs = state.features.subtasks ? subsOf(t.id).filter((s) => s.due && s.due >= min && s.due <= max) : [];
       const subHtml = subs.map((s) => `<span class="g-sub${s.done ? " done" : ""}" style="left:${x(s.due) + day / 2 - 5}px" data-tip="${esc(`<b>${esc(s.id)}</b> ${esc(s.title)}<br>${fmtDate(s.due)}${s.done ? " · bitti" : ""}`)}"></span>`).join("");
       return `<div class="g-row${t.done ? " is-done" : ""}" data-id="${esc(t.id)}">
-        <div class="g-label">${avatar(t.unit, true)}<span class="g-title">${esc(t.title)}</span></div>
+        <div class="g-label">${avatars(t)}<span class="g-title">${esc(t.title)}</span></div>
         <div class="g-track"><span class="g-bar ${b}" style="left:${left}px;width:${w}px" data-tip="${esc(tip)}"></span>${overHtml}${subHtml}</div>
       </div>`;
     }).join("");
@@ -631,7 +641,7 @@
         <div class="ag-title">${esc(t.title)}${linkHtml(t)}</div>
         <div class="ag-meta">
           ${tr ? `<span class="t-time">${esc(tr)}</span>` : ""}
-          <span class="unit-cell">${avatar(t.unit, true)}${esc(t.unit)}</span>
+          ${whoHtml(t)}
           ${dirHtml(t)}${t.place ? `<span>${esc(t.place)}</span>` : ""}${t.count ? `<span>${esc(t.count)} öğrenci</span>` : ""}
           ${info ? `<span class="due-rel ${info.cls}">${info.text}</span>` : ""}
         </div>
@@ -718,7 +728,7 @@
       html += `<div class="m-day${inMonth ? "" : " out"}${day === today ? " now" : ""}${items.length ? "" : " empty"}" data-date="${day}">
         <div class="m-num"><span>${+day.slice(8)}</span><span class="m-long">${esc(dayLabel(day))}</span>
           <button type="button" class="m-add" data-add="${day}" aria-label="${esc(dayLabel(day))} gününe görev ekle">+</button></div>
-        ${items.map((t) => `<button type="button" class="m-item${t.done ? " is-done" : ""}${isLate(t) ? " is-late" : ""}" style="--u:${unitColor(t.unit)}" data-id="${esc(t.id)}"
+        ${items.map((t) => `<button type="button" class="m-item${t.done ? " is-done" : ""}${isLate(t) ? " is-late" : ""}" style="--u:${unitColor(people(t.unit)[0])}" data-id="${esc(t.id)}"
           title="${esc([timeRange(t), t.title, t.unit].filter(Boolean).join(" · "))}">
           <span class="m-title">${t.startTime ? `<b>${esc(t.startTime)}</b> ` : ""}${esc(t.title)}</span><span class="m-who">${esc(t.unit)}</span></button>`).join("")}
       </div>`;
@@ -875,6 +885,7 @@
       state.tasks = data.tasks;
       state.units = data.units;
       state.mail = data.mail || null;
+      state.multi = !!data.multi; // E-Tablodaki kod eski sürümse göreve tek kişi atanır
       $("#mailBtn").hidden = !state.mail; // E-Tablodaki kod eski sürümse e-posta yoktur
       state.types = data.types || defaultTypes(cfg);
       state.unitInfo = data.unitInfo;
@@ -1021,7 +1032,7 @@
     sec.querySelector(".sub-add-row").hidden = !own;
     $("#presetBtn").hidden = !preset.length;
     $("#subsList").innerHTML = list.map((x, i) =>
-      subItemHtml(x, { deletable: own, locked: base ? !canDone(base) : $("#taskForm").unit.value !== state.me.name, pending: state.editingId ? null : i })).join("") ||
+      subItemHtml(x, { deletable: own, locked: base ? !canDone(base) : !isMine({ unit: $("#taskForm").unit.value }), pending: state.editingId ? null : i })).join("") ||
       `<li class="sub-empty">Henüz alt iş yok.</li>`;
     const d = list.filter((x) => x.done).length;
     $("#subsCount").textContent = list.length ? `${d}/${list.length} tamamlandı` : "";
@@ -1101,7 +1112,7 @@
 
   function renderUnits() {
     $("#unitsBody").innerHTML = state.unitInfo.map((u) => {
-      const n = state.tasks.filter((t) => t.unit === u.name).length;
+      const n = state.tasks.filter((t) => people(t.unit).includes(u.name)).length;
       return `<tr class="${state.unitEdit === u.name ? "editing" : ""}" data-unit="${esc(u.name)}">
         <td><span class="unit-cell">${avatar(u.name, true)}${esc(u.name)}</span></td>
         <td>${u.email ? esc(u.email) : '<span class="muted">—</span>'}</td>
@@ -1153,6 +1164,7 @@
     unitsError("");
     const unit = { name: $("#unitName").value.trim(), email: $("#unitEmail").value.trim() };
     if (!unit.name) { unitsError("Ad soyad girin."); return; }
+    if (unit.name.includes(",")) { unitsError("Ad soyadda virgül kullanılamaz."); return; }
     const oldName = state.unitEdit;
     if (!oldName && state.store instanceof SheetsStore) {
       unit.password = $("#unitPw").value;
@@ -1166,7 +1178,7 @@
       if (oldName) {
         const i = state.unitInfo.findIndex((u) => u.name === oldName);
         state.unitInfo[i] = r.unit;
-        if (oldName !== r.unit.name) state.tasks.forEach((t) => { if (t.unit === oldName) t.unit = r.unit.name; if (t.createdBy === oldName) t.createdBy = r.unit.name; });
+        if (oldName !== r.unit.name) state.tasks.forEach((t) => { if (people(t.unit).includes(oldName)) t.unit = people(t.unit).map((p) => p === oldName ? r.unit.name : p).join(", "); if (t.createdBy === oldName) t.createdBy = r.unit.name; });
       } else {
         state.unitInfo.push(r.unit);
       }
@@ -1337,7 +1349,6 @@
     state.autoTitle = "";
     // Listede olmayan bir tür (ör. E-Tabloda elle yazılmış) kaydederken kaybolmasın
     fillSelect(form.type, task && task.type && !typeInfo(task.type) ? [...typeNames(), task.type] : typeNames());
-    fillSelect(form.unit, state.units);
     fillSelect(form.priority, cfg.priorities);
     fillSelect(form.status, cfg.statuses);
     const t = task || {
@@ -1355,6 +1366,7 @@
     const mine = !!t.createdBy && t.createdBy === state.me.name;
     const edit = !task || canEdit(task), work = !task || canWork(task);
     for (const f of FORM_FIELDS) form[f].disabled = !(edit || (work && ["status", "doneDate", "note"].includes(f)));
+    renderWho();
     updateDoneControls();
     form.querySelector("[type=submit]").hidden = !work;
     form.querySelector("[data-action=cancel]").textContent = work ? "Vazgeç" : "Kapat";
@@ -1362,7 +1374,7 @@
     resetDeleteBtn();
     $("#deleteTaskBtn").hidden = !task || !mine;
     $("#creatorNote").hidden = !t.createdBy;
-    $("#creatorNote").textContent = mine ? "Bu görevi siz açtınız." + (canDone(t) ? "" : ` Tamamlamayı görevli (${t.unit}) yapar.`)
+    $("#creatorNote").textContent = mine ? "Bu görevi siz açtınız." + (canDone(t) ? "" : (people(t.unit).length > 1 ? ` Tamamlamayı görevlilerden biri (${t.unit}) yapar.` : ` Tamamlamayı görevli (${t.unit}) yapar.`))
       : edit ? `Açan: ${t.createdBy} (artık ekipte değil). Görevi herkes düzenleyebilir.`
       : `Açan: ${t.createdBy}. ` + (work ? "Size atandığı için durumu ve notu güncelleyebilir, görevi tamamlayabilirsiniz." : "Yalnızca açan kişi düzenleyebilir, siz yorum yazabilirsiniz.");
     $("#taskDialog").showModal();
@@ -1371,9 +1383,29 @@
     (!work ? $("#commentInput") : task ? form.status : form.type).focus();
   }
 
+  // Görevli seçimi: ekipteki herkes bir kutu, seçilenler gizli "unit" alanında tutulur
+  function renderWho() {
+    const input = $("#taskForm").unit, chosen = people(input.value);
+    const names = [...state.units, ...chosen.filter((u) => !state.units.includes(u))];
+    const all = state.multi && state.units.length > 1
+      ? `<label class="chip-toggle"><input id="whoAll" type="checkbox"${isWholeTeam(input.value) ? " checked" : ""}${input.disabled ? " disabled" : ""}><b>Ekip (herkes)</b></label>` : "";
+    $("#whoList").innerHTML = all + names.map((u) => `<label class="chip-toggle"><input type="checkbox" value="${esc(u)}"${chosen.includes(u) ? " checked" : ""}${input.disabled ? " disabled" : ""}>${avatar(u, true)}${esc(u)}</label>`).join("");
+    $("#whoHint").textContent = !state.multi || input.disabled ? "" : "Birden fazla kişi seçebilirsiniz. Biri tamamlayınca görev herkes için biter.";
+  }
+
+  function onWhoChange(e) {
+    const all = $("#whoAll"), boxes = [...$("#whoList").querySelectorAll("input:not(#whoAll)")];
+    if (all && e.target === all) boxes.forEach((b) => { if (state.units.includes(b.value)) b.checked = all.checked; });
+    if (!state.multi) boxes.forEach((b) => { b.checked = b === e.target; });
+    $("#taskForm").unit.value = boxes.filter((b) => b.checked).map((b) => b.value).join(", ");
+    if (all) all.checked = isWholeTeam($("#taskForm").unit.value);
+    updateDoneControls();
+    renderDialogSubs();
+  }
+
   // "Tamamlandı" yalnızca görev size atanmışsa seçilebilir
   function updateDoneControls() {
-    const form = $("#taskForm"), base = state.dialogBase, mine = form.unit.value === state.me.name, was = !!base && base.done;
+    const form = $("#taskForm"), base = state.dialogBase, mine = isMine({ unit: form.unit.value }), was = !!base && base.done;
     [...form.status.options].forEach((o) => { if (o.value === "Tamamlandı") o.disabled = !mine && !was; });
     if (!mine && !was && form.status.value === "Tamamlandı") form.status.value = base ? base.status : cfg.statuses[0];
     form.doneDate.disabled = !mine;
@@ -1513,6 +1545,7 @@
     const base = state.editingId ? state.tasks.find((t) => t.id === state.editingId) : {};
     const task = { ...base };
     for (const f of FORM_FIELDS) task[f] = form[f].value.trim();
+    if (!task.unit) { toast("En az bir görevli seçin.", true); $("#whoList input:not(#whoAll)").focus(); return; }
     if (task.link && !safeLink(task.link)) { toast("Bağlantı http:// ya da https:// ile başlamalı.", true); form.link.focus(); return; }
     if (task.startTime && task.endTime && task.endTime < task.startTime) {
       toast("Bitiş saati başlangıç saatinden önce olamaz.", true); form.endTime.focus(); return;
@@ -1781,7 +1814,7 @@
     $("#commentBtn").addEventListener("click", addComment);
     $("#commentInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addComment(); } });
     $("#newBtn").addEventListener("click", () => openDialog(null));
-    $("#taskForm").unit.addEventListener("change", () => { updateDoneControls(); renderDialogSubs(); });
+    $("#whoList").addEventListener("change", onWhoChange);
     $("#taskForm").type.addEventListener("change", () => { updateVisitFields(); suggestTitle(); renderDialogSubs(); });
     $("#taskForm").school.addEventListener("input", suggestTitle);
     $("#presetBtn").addEventListener("click", addPreset);
@@ -1847,7 +1880,7 @@
     });
     document.querySelectorAll("dialog[open]").forEach((d) => d.close());
     for (const id of ["#taskBody", "#boardView", "#upcoming", "#unitProgress", "#stats", "#statusChart", "#heroGreeting", "#heroSummary",
-      "#heroRing", "#unitsBody", "#typesBody", "#subsList", "#histList", "#dayView", "#monthView", "#todayBody", "#ganttView", "#userName"]) $(id).innerHTML = "";
+      "#heroRing", "#unitsBody", "#typesBody", "#subsList", "#histList", "#whoList", "#dayView", "#monthView", "#todayBody", "#ganttView", "#userName"]) $(id).innerHTML = "";
     $("#taskForm").reset();
     $("#search").value = "";
     $("#dirFilter").value = "";
