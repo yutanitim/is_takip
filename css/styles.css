@@ -1000,3 +1000,77 @@ dialog input:disabled, dialog select:disabled, dialog textarea:disabled { backgr
   .m-none { display: block; }
 }
 @media print { .monthview { display: none !important; } }
+
+/* ---- Dönem raporu ---------------------------------------------------------------------- */
+.rep-range { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.rep-range label { min-width: 0; }
+.rep-range input, .rep-range select { width: 100%; min-width: 0; }
+.rep-sum { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.rep-sum > div { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: grid; }
+.rep-sum span { font-size: 12px; color: var(--muted); }
+.rep-sum b { font-size: 22px; font-variant-numeric: tabular-nums; }
+#repBody h3, .rep-print h3 { margin: 18px 0 6px; font-size: 14px; }
+.rep-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+.rep-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rep-table th, .rep-table td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+.rep-table tr:last-child td { border-bottom: 0; }
+.rep-table th { font-size: 12px; color: var(--muted); background: var(--surface-2); white-space: nowrap; }
+.rep-table td.num { font-variant-numeric: tabular-nums; }
+.rep-print { display: none; }
+.main-nav { display: flex; gap: 4px; margin-top: 12px; }
+.main-nav button {
+  font: inherit; font-weight: 600; font-size: 14px; color: var(--hero-muted); background: none; border: 0; cursor: pointer;
+  padding: 8px 14px; border-radius: 10px; min-height: 38px;
+}
+.main-nav button:hover { color: var(--hero-text); }
+.main-nav button[aria-current] { color: var(--hero-text); background: rgba(255, 255, 255, .14); }
+.is-report #appView > *:not(#reportView):not(#demoBanner) { display: none !important; }
+.report-body { padding: 16px 18px 20px; }
+.report .rep-range { max-width: 720px; }
+.rep-range label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.report .rep-range input, .report .rep-range select { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 7px 11px; }
+
+/* Grafikler: tamamlanan, açık ve geciken renkleri durum halkasıyla aynıdır */
+.rep-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.rep-fig { margin: 0; border: 1px solid var(--border); border-radius: 12px; padding: 14px; min-width: 0; }
+.rep-fig.wide { grid-column: 1 / -1; }
+.rep-fig figcaption { font-weight: 700; font-size: 14px; }
+.rep-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0 10px; font-size: 12px; color: var(--muted); }
+.rep-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.rep-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.p-done { background: var(--good); } .p-wait { background: var(--neutral); } .p-late { background: var(--critical); } .p-students { background: var(--progress); }
+.rep-scroll { overflow-x: auto; }
+.rep-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(58px, 1fr)); }
+.rep-col { text-align: center; font-size: 12px; color: var(--muted); }
+.rep-col > span { display: block; padding-top: 6px; white-space: nowrap; }
+.rep-plot { height: 170px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--border); }
+.rep-plot b { color: var(--text); font-variant-numeric: tabular-nums; }
+.rep-stack { width: 24px; display: flex; flex-direction: column-reverse; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; }
+.rep-stack i, .rep-line i { min-width: 2px; min-height: 2px; }
+.rep-col:hover .rep-stack, .rep-bar:hover .rep-line { filter: brightness(1.12); }
+.rep-bars { display: grid; gap: 10px; }
+.rep-bar { display: grid; grid-template-columns: minmax(90px, 38%) minmax(0, 1fr); gap: 10px; align-items: center; font-size: 13px; }
+.rep-bar > div { display: flex; align-items: center; gap: 8px; padding-right: 26px; min-width: 0; }
+.rep-bar b { font-size: 12px; font-variant-numeric: tabular-nums; margin-right: -26px; }
+.rep-line { height: 14px; display: flex; gap: 2px; border-radius: 0 4px 4px 0; overflow: hidden; flex: none; }
+@media (max-width: 720px) {
+  .report-body { padding: 14px; }
+  .rep-charts { grid-template-columns: minmax(0, 1fr); }
+  .rep-range { grid-template-columns: 1fr 1fr; }
+  .rep-range label:first-child { grid-column: 1 / -1; }
+  .rep-sum { grid-template-columns: repeat(3, 1fr); }
+}
+@media print {
+  body.printing-period > *:not(.rep-print) { display: none !important; }
+  body.printing-period .rep-print { display: block; color: #1b2733; --border: #d5dce4; --muted: #5d6b7e; --surface-2: #eef2f6; }
+  .rep-print header { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+  .rep-print h1 { font-size: 18px; margin: 0; }
+  .rep-print header p { margin: 2px 0 0; }
+  .rep-wrap, .rep-scroll { overflow: visible; }
+  .rep-fig { break-inside: avoid; }
+  .rep-plot { height: 110px; }
+  .rep-cols { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+  .rep-print i { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rep-table tr { break-inside: avoid; }
+  .rep-print h3 { break-after: avoid; }
+}

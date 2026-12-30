@@ -203,7 +203,7 @@
       this.me = { name: u.name };
       const c = JSON.parse(JSON.stringify(this.data));
       return { multi: true, me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types.map((t) => ({ ...t, dir: !!t.dir })),
-        mail: c.mail || { daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", last: {} }, units: c.unitInfo.map((x) => x.name) };
+        mail: { daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", monthly: false, monthlyTime: "09:00", last: {}, ...c.mail }, units: c.unitInfo.map((x) => x.name) };
     }
 
     async history(id) { return this.data.history.filter((h) => h.id === id || h.id.startsWith(id + ".")).map((h) => ({ ...h })); }

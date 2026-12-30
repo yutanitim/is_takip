@@ -953,7 +953,7 @@ function deleteType_(name, actor) {
 const MAIL_NAME = "Tanıtım Ekip İş Takip Asistanı";
 const PAGE_URL = "https://yutanitim.github.io/is_takip/";
 const GUIDE_FILE = "kilavuz.pdf";
-const MAIL_DEFAULTS = { daily: false, dailyTime: "08:45", report: false, reportTime: "17:30" };
+const MAIL_DEFAULTS = { daily: false, dailyTime: "08:45", report: false, reportTime: "17:30", monthly: false, monthlyTime: "09:00" };
 const MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const DAYS_TR = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
 
@@ -971,7 +971,7 @@ function isOpen_(t) { return !isDone_(t) && t.status !== "İptal"; }
 // Menüden bir kez çalıştırılır: Google'ın izin ekranı ancak burada açılabilir
 function epostalariAc() {
   const s = mailSettings_();
-  saveMail_({ daily: true, dailyTime: s.dailyTime, report: true, reportTime: s.reportTime });
+  saveMail_({ daily: true, dailyTime: s.dailyTime, report: true, reportTime: s.reportTime, monthly: s.monthly, monthlyTime: s.monthlyTime });
   const quota = MailApp.getRemainingDailyQuota();
   const missing = readUnits_().filter((u) => !validEmail_(u.email.trim())).map((u) => u.name);
   SpreadsheetApp.getUi().alert("E-postalar açıldı",
@@ -1023,14 +1023,17 @@ function mailSettings_() {
 
 function saveMail_(o) {
   o = o || {};
-  const s = { daily: o.daily === true, dailyTime: String(o.dailyTime), report: o.report === true, reportTime: String(o.reportTime) };
-  [s.dailyTime, s.reportTime].forEach((t) => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error("Saati 08:45 biçiminde yazın."); });
+  const old = mailSettings_(); // Yenilenmemiş eski sayfa ay raporu alanlarını göndermez; kayıtlı ayar korunur
+  const s = { daily: o.daily === true, dailyTime: String(o.dailyTime), report: o.report === true, reportTime: String(o.reportTime),
+    monthly: o.monthly === undefined ? old.monthly : o.monthly === true, monthlyTime: String(o.monthlyTime || old.monthlyTime) };
+  [s.dailyTime, s.reportTime, s.monthlyTime].forEach((t) => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error("Saati 08:45 biçiminde yazın."); });
   ScriptApp.getProjectTriggers().forEach((t) => {
-    if (["sabahOzeti", "haftalikRapor"].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+    if (["sabahOzeti", "haftalikRapor", "aylikRapor"].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
   const at = (b, time) => b.atHour(Number(time.slice(0, 2))).nearMinute(Number(time.slice(3))).inTimezone(TZ).create();
   if (s.daily) at(ScriptApp.newTrigger("sabahOzeti").timeBased().everyDays(1), s.dailyTime);
   if (s.report) at(ScriptApp.newTrigger("haftalikRapor").timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY), s.reportTime);
+  if (s.monthly) at(ScriptApp.newTrigger("aylikRapor").timeBased().onMonthDay(1), s.monthlyTime);
   PropertiesService.getScriptProperties().setProperty("MAIL", JSON.stringify(s));
   return mailSettings_();
 }
@@ -1088,6 +1091,76 @@ function haftalikRapor() {
   const mail = reportMail_(readAll_(), today);
   props.setProperties({ REPORT_SENT: today, REPORT_IDS: JSON.stringify(mail.ids).slice(0, 8000) });
   sendAll_("report", mailPeople_(), () => mail);
+}
+
+// Biten ayın raporu. Zamanlayıcı ayın son gecesine kayarsa da doğru ay seçilsin diye bir gün eklenir.
+function lastMonth_(today) {
+  const to = addDays_(addDays_(today, 1).slice(0, 7) + "-01", -1);
+  return { from: to.slice(0, 7) + "-01", to: to };
+}
+
+function aylikRapor() {
+  const today = today_(), m = lastMonth_(today), props = PropertiesService.getScriptProperties();
+  if (props.getProperty("MONTH_SENT") === m.to) return;
+  props.setProperty("MONTH_SENT", m.to);
+  const mail = periodMail_(readAll_(), m.from, m.to, today);
+  sendAll_("monthly", mailPeople_(), () => mail);
+}
+
+// Dönem raporunun hesabı. Aynı işlev sayfada da vardır (js/report.js); ikisi birlikte değiştirilmelidir.
+// İş, tarihine (son gün) göre döneme girer. Okul ve öğrenci sayıları yalnızca tamamlanan işlerden hesaplanır.
+function periodStats_(tasks, units, from, to, today) {
+  const people = (t) => String(t.unit || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const isDone = (t) => t.done === true || t.status === "Tamamlandı";
+  const dateOf = (t) => t.due || t.doneDate || t.assigned || "";
+  const key = (s) => String(s).trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+  const list = tasks.filter((t) => t.status !== "İptal" && dateOf(t) >= from && dateOf(t) <= to);
+  const count = (rows) => {
+    const done = rows.filter(isDone), open = rows.filter((t) => !isDone(t));
+    return {
+      total: rows.length, done: done.length, open: open.length,
+      late: open.filter((t) => t.due && t.due < today).length,
+      lateDone: done.filter((t) => t.due && t.doneDate > t.due).length,
+      schools: new Set(done.map((t) => key(t.school || "")).filter(Boolean)).size,
+      students: done.reduce((n, t) => n + (parseInt(t.count, 10) || 0), 0)
+    };
+  };
+  const byType = [];
+  list.map((t) => t.type || "").filter((x, i, a) => a.indexOf(x) === i).forEach((type) => {
+    const rows = list.filter((t) => (t.type || "") === type), split = rows.some((t) => t.direction);
+    (split ? ["Gelen", "Giden", ""] : [""]).forEach((dir) => {
+      const part = rows.filter((t) => !split || (t.direction || "") === dir);
+      if (part.length) byType.push(Object.assign({ type: type || "Türü yok", direction: split ? dir || "Seçilmemiş" : "", all: rows.length }, count(part)));
+    });
+  });
+  byType.sort((a, b) => b.all - a.all || a.type.localeCompare(b.type, "tr"));
+  const names = units.concat(...list.map(people)).filter((x, i, a) => a.indexOf(x) === i);
+  return Object.assign(count(list), {
+    byType: byType,
+    byDir: ["Gelen", "Giden"].map((d) => Object.assign({ direction: d }, count(list.filter((t) => t.direction === d)))).filter((x) => x.total),
+    byPerson: names.map((n) => Object.assign({ name: n }, count(list.filter((t) => people(t).indexOf(n) >= 0)))),
+    shared: list.some((t) => people(t).length > 1),
+    visits: list.filter((t) => isDone(t) && String(t.school || "").trim())
+      .map((t) => ({ date: dateOf(t), school: t.school, type: t.type, direction: t.direction || "", count: t.count || "", unit: t.unit }))
+      .sort((a, b) => a.date.localeCompare(b.date))
+  });
+}
+
+function periodMail_(data, from, to, today) {
+  const s = periodStats_(data.tasks, data.units, from, to, today);
+  const title = MONTHS_TR[Number(from.slice(5, 7)) - 1] + " " + from.slice(0, 4);
+  const h = (x) => '<h3 style="margin:18px 0 6px;font-size:15px">' + x + "</h3>";
+  const body = !s.total ? "<p>Bu dönemde kayıtlı iş yok.</p>" :
+    "<p><b>" + s.total + "</b> işin <b>" + s.done + "</b> tanesi tamamlandı, <b>" + s.open + "</b> tanesi açık, <b>" + s.late + "</b> tanesi gecikmiş. " +
+    "Okul: <b>" + s.schools + "</b>, öğrenci: <b>" + s.students + "</b>.</p>" +
+    (s.byDir.length ? h("Gelen / Giden") + tableHtml_(["Yön", "Tamamlanan", "Açık", "Okul", "Öğrenci"], s.byDir.map((x) => [x.direction, x.done, x.open, x.schools, x.students])) : "") +
+    h("İş türüne göre") + tableHtml_(["İş türü", "Tamamlanan", "Açık", "Geciken", "Okul", "Öğrenci"],
+      s.byType.map((x) => [escHtml_(x.type + (x.direction ? " · " + x.direction : "")), x.done, x.open, x.late, x.schools, x.students])) +
+    h("Kişiye göre") + tableHtml_(["Kişi", "Tamamlanan", "Geç biten", "Açık", "Geciken"], s.byPerson.map((x) => [escHtml_(x.name), x.done, x.lateDone, x.open, x.late])) +
+    (s.shared ? '<p style="color:#5d6b7e;font-size:13px">Birden fazla görevlisi olan iş, her görevlinin satırında sayılır.</p>' : "") +
+    (s.visits.length ? h("Okullar") + tableHtml_(["Tarih", "Okul", "İş türü", "Öğrenci"],
+      s.visits.map((v) => [dateTr_(v.date), escHtml_(v.school), escHtml_([v.type, v.direction].filter(Boolean).join(" · ")), escHtml_(v.count)])) : "");
+  return { subject: "Aylık Rapor: " + title + " | Tanıtım İş Takip", html: pageHtml_("Aylık rapor: " + title, body) };
 }
 
 function pageHtml_(title, body) {
@@ -1163,7 +1236,8 @@ function myEmail_(me) {
 
 function mailTest_(kind, me) {
   const to = myEmail_(me), data = readAll_(), today = today_();
-  const m = kind === "report" ? reportMail_(data, today) : dailyMail_(data, me.name, today, true);
+  const p = lastMonth_(today);
+  const m = kind === "monthly" ? periodMail_(data, p.from, p.to, today) : kind === "report" ? reportMail_(data, today) : dailyMail_(data, me.name, today, true);
   send_(to, m.subject, m.html);
   return to;
 }

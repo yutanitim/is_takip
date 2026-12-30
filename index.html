@@ -50,6 +50,11 @@
         </div>
       </div>
 
+      <nav class="main-nav" id="mainNav" aria-label="Bölümler" hidden>
+        <button type="button" data-page="home">Görevler</button>
+        <button type="button" data-page="report">Raporlar</button>
+      </nav>
+
       <div class="hero-body" id="heroBody" hidden>
         <div class="hero-text">
           <p class="hero-date" id="heroDate"></p>
@@ -96,6 +101,36 @@
           <label for="demoUser">Şu kişi olarak dene</label>
           <select id="demoUser"></select>
           <button type="button" class="btn small" id="demoReset">Örnekleri sıfırla</button>
+        </div>
+      </div>
+      <div id="reportView" class="panel report" hidden>
+        <div class="panel-head toolbar">
+          <div class="toolbar-left"><h2>Raporlar</h2></div>
+          <div class="toolbar-right">
+            <button type="button" class="btn" id="repCsv">Excel için indir (CSV)</button>
+            <button type="button" class="btn primary" id="repPrintBtn">Yazdır / PDF</button>
+          </div>
+        </div>
+        <div class="report-body">
+          <div class="rep-range">
+            <label>Dönem
+              <select id="repPreset">
+                <option value="month">Bu ay</option>
+                <option value="last">Geçen ay</option>
+                <option value="three">Son 3 ay</option>
+                <option value="school">Eğitim yılı (Eylül – Ağustos)</option>
+                <option value="year">Bu yıl</option>
+                <option value="custom">Tarih aralığı seç</option>
+              </select>
+            </label>
+            <label>Başlangıç
+              <input id="repFrom" type="date">
+            </label>
+            <label>Bitiş
+              <input id="repTo" type="date">
+            </label>
+          </div>
+          <div id="repBody"></div>
         </div>
       </div>
       <div class="stats" id="stats"></div>
@@ -200,6 +235,8 @@
       <p>Yükleniyor…</p>
     </section>
   </main>
+
+  <section id="repPrint" class="rep-print"></section>
 
   <dialog id="taskDialog">
     <form id="taskForm" method="dialog">
@@ -320,11 +357,16 @@
         <label>Haftalık rapor saati
           <input id="mailReportTime" type="time" required>
         </label>
+        <label class="chip-toggle" data-monthly><input id="mailMonthly" type="checkbox"> Ayın 1'inde biten ayın raporu, herkese</label>
+        <label data-monthly>Aylık rapor saati
+          <input id="mailMonthlyTime" type="time">
+        </label>
       </div>
       <p id="mailNote" class="form-help"></p>
       <div class="cal-row">
         <button type="button" class="btn small" data-test="daily">Özeti şimdi bana gönder</button>
         <button type="button" class="btn small" data-test="report">Raporu şimdi bana gönder</button>
+        <button type="button" class="btn small" data-test="monthly" data-monthly>Geçen ayın raporunu bana gönder</button>
       </div>
       <p id="mailError" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">
@@ -446,6 +488,7 @@
 
   <script src="js/config.js"></script>
   <script src="js/stores.js"></script>
+  <script src="js/report.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
