@@ -926,17 +926,19 @@
       let saved = task;
       if (isNew) {
         saved = await state.store.addTask(task, state.tasks);
+        const note = mailedNote(saved);
         state.tasks.push(saved);
-        toast(`${saved.id} eklendi`);
+        toast(`${saved.id} eklendi${note.text}`, note.bad);
       } else {
         const i = state.tasks.findIndex((t) => t.id === task.id);
         const prev = base || state.tasks[i];
         saved = { ...task, ...(await state.store.updateTask(task, prev.updatedAt || "")) };
+        const note = mailedNote(saved);
         state.tasks[i] = saved;
         const next = saved.spawned;
         delete saved.spawned;
         if (next) state.tasks.push(next);
-        toast(next ? `${task.id} tamamlandı. Tekrar eden görev ${fmtDate(next.due)} için yeniden açıldı.` : `${task.id} kaydedildi`);
+        toast(next ? `${task.id} tamamlandı. Tekrar eden görev ${fmtDate(next.due)} için yeniden açıldı.` : `${task.id} kaydedildi${note.text}`, note.bad);
       }
       render();
       return saved;
@@ -1392,7 +1394,30 @@
     const all = state.multi && state.units.length > 1
       ? `<label class="chip-toggle"><input id="whoAll" type="checkbox"${isWholeTeam(input.value) ? " checked" : ""}${input.disabled ? " disabled" : ""}><b>Ekip (herkes)</b></label>` : "";
     $("#whoList").innerHTML = all + names.map((u) => `<label class="chip-toggle"><input type="checkbox" value="${esc(u)}"${chosen.includes(u) ? " checked" : ""}${input.disabled ? " disabled" : ""}>${avatar(u, true)}${esc(u)}</label>`).join("");
-    $("#whoHint").textContent = !state.multi || input.disabled ? "" : "Birden fazla kişi seçebilirsiniz. Biri tamamlayınca görev herkes için biter.";
+    renderWhoHint();
+  }
+
+  function renderWhoHint() {
+    const input = $("#taskForm").unit;
+    const noMail = cfg.sheetsUrl && state.mail && state.mail.assign
+      ? people(input.value).filter((u) => state.unitInfo.some((x) => x.name === u && !x.email)) : [];
+    $("#whoHint").textContent = input.disabled ? "" : [
+      state.multi ? "Birden fazla kişi seçebilirsiniz. Biri tamamlayınca görev herkes için biter." : "",
+      noMail.length ? `Kayıtlı e-postası olmadığı için haber gitmez: ${noMail.join(", ")}.` : ""
+    ].filter(Boolean).join(" ");
+  }
+
+  // Atama e-postasının sonucu: kime gitti, kime gidemedi
+  function mailedNote(saved) {
+    const m = saved.mailed;
+    delete saved.mailed;
+    if (!m) return { text: "", bad: false };
+    return {
+      bad: !!(m.missing.length || m.failed.length),
+      text: [m.sent.length ? `. E-posta gitti: ${m.sent.join(", ")}` : "",
+        m.missing.length ? `. E-postası kayıtlı olmayan: ${m.missing.join(", ")}` : "",
+        m.failed.length ? `. E-posta gönderilemedi: ${m.failed.join(", ")} (${m.error})` : ""].join("")
+    };
   }
 
   function onWhoChange(e) {
@@ -1401,6 +1426,7 @@
     if (!state.multi) boxes.forEach((b) => { b.checked = b === e.target; });
     $("#taskForm").unit.value = boxes.filter((b) => b.checked).map((b) => b.value).join(", ");
     if (all) all.checked = isWholeTeam($("#taskForm").unit.value);
+    renderWhoHint();
     updateDoneControls();
     renderDialogSubs();
   }
@@ -2089,6 +2115,8 @@
 
   function openMail() {
     const m = state.mail, last = m.last || {};
+    $("#mailAssign").checked = !!m.assign;
+    $("#mailAssignRow").hidden = !("assign" in m); // E-Tablodaki kod eski sürümse yoktur
     $("#mailDaily").checked = m.daily;
     $("#mailDailyTime").value = m.dailyTime;
     $("#mailReport").checked = m.report;
@@ -2124,6 +2152,7 @@
       state.mail = await state.store.saveMail({
         daily: $("#mailDaily").checked, dailyTime: $("#mailDailyTime").value,
         report: $("#mailReport").checked, reportTime: $("#mailReportTime").value,
+        ...("assign" in state.mail ? { assign: $("#mailAssign").checked } : {}),
         ...("monthly" in state.mail ? { monthly: $("#mailMonthly").checked, monthlyTime: $("#mailMonthlyTime").value } : {})
       });
       $("#mailDialog").close();

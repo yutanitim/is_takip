@@ -17,6 +17,7 @@ Eski İş Takip tablonuzu kullanmayın, yeni bir E-Tablo açın.
 2. **İş Takip → 2. Kişi şifresi belirle** menüsünden her kişiye en az 8 karakterlik bir şifre verin.
    Herkes ilk girişten sonra şifresini sayfadaki **Şifre değiştir** düğmesiyle değiştirebilir.
 3. E-posta gitmesini istiyorsanız **Ekip** sayfasına e-postaları yazın ve **İş Takip → 3. E-postaları aç** menüsünü çalıştırıp izin verin.
+   Görev açılınca seçilen bütün görevlilere hemen e-posta gider; sonradan eklenen görevliye de gider. E-postası yazılı olmayan kişiye gitmez, sayfa bunu söyler.
    Hafta içi 08.45'te herkese kendi işlerinin özeti, cuma 17.30'da haftalık rapor gider. Saatler sayfadaki **E-posta** düğmesinden değişir.
    Aynı menüdeki **4. Kullanım kılavuzunu ekibe gönder** ile PDF kılavuz herkese gider. Sayfadaki **Ekibi yönet** penceresinden e-postasıyla eklenen yeni kişiye de kendiliğinden gider.
    Google, seçilen saatten 15 dakika önce ya da sonra gönderebilir.

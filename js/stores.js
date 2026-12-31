@@ -79,8 +79,8 @@
     }
 
     async changePassword(current, next) { this.session = (await this.post({ action: "password", current, next })).session; return this.session; }
-    async addTask(task) { return (await this.post({ action: "add", task })).task; }
-    async updateTask(task, base) { return (await this.post({ action: "update", task, base: base || "" })).task; }
+    async addTask(task) { const d = await this.post({ action: "add", task }); return { ...d.task, mailed: d.mailed }; }
+    async updateTask(task, base) { const d = await this.post({ action: "update", task, base: base || "" }); return { ...d.task, mailed: d.mailed }; }
     async deleteTask(id) { await this.post({ action: "delete", id }); }
     async history(id) { return (await this.post({ action: "history", id })).entries || []; }
     async addComment(id, text) { return (await this.post({ action: "comment", id, text })).entry; }
@@ -203,7 +203,7 @@
       this.me = { name: u.name };
       const c = JSON.parse(JSON.stringify(this.data));
       return { multi: true, me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types.map((t) => ({ ...t, dir: !!t.dir })),
-        mail: { daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", monthly: false, monthlyTime: "09:00", last: {}, ...c.mail }, units: c.unitInfo.map((x) => x.name) };
+        mail: { assign: true, daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", monthly: false, monthlyTime: "09:00", last: {}, ...c.mail }, units: c.unitInfo.map((x) => x.name) };
     }
 
     async history(id) { return this.data.history.filter((h) => h.id === id || h.id.startsWith(id + ".")).map((h) => ({ ...h })); }

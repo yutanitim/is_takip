@@ -311,33 +311,45 @@ function doPost(e) {
     }
     if (body.action === "history") return { ok: true, entries: readLog_(body.id) };
 
-    const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try {
-      switch (body.action) {
-        case "password": return { ok: true, session: changePassword_(me, body.current, body.next) };
-        case "update": return { ok: true, task: updateTask_(body.task, body.base, actor) };
-        case "comment": return { ok: true, entry: addComment_(body.id, body.text, actor) };
-        case "subAdd": return { ok: true, sub: addSub_(body.sub, actor) };
-        case "subUpdate": return { ok: true, sub: updateSub_(body.sub, actor) };
-        case "subDelete": return { ok: true, deleted: deleteSub_(body.id, actor) };
-        case "add": return { ok: true, task: addTask_(body.task, actor) };
-        case "delete": return { ok: true, deleted: deleteTask_(body.id, actor) };
-        case "unitSave": return Object.assign({ ok: true }, saveUnit_(body.oldName, body.unit, actor));
-        case "unitDelete":
-          if (body.name === me.name) throw new Error("Kendi kaydınızı silemezsiniz.");
-          return { ok: true, deleted: deleteUnit_(body.name, actor) };
-        case "mailSave": return { ok: true, mail: mailCall_(() => saveMail_(body.mail)) };
-        case "mailTest": return { ok: true, to: mailCall_(() => mailTest_(body.kind, me)) };
-        case "calendar": return { ok: true, to: mailCall_(() => calendarMail_(body.id, me)) };
-        case "typeSave": return Object.assign({ ok: true }, saveType_(body.oldName, body.type, actor));
-        case "typeDelete": return { ok: true, deleted: deleteType_(body.name, actor) };
-        default: throw new Error("Bilinmeyen işlem: " + body.action);
-      }
-    } finally {
-      lock.releaseLock();
+    const out = write_(body, me, actor);
+    // Atama e-postası kilit bırakıldıktan sonra gider; gönderilemese de görev kaydedilmiş olur
+    if (body.action === "add" || body.action === "update") {
+      const added = body.action === "add" ? people_(out.task.unit) : out.task.added;
+      delete out.task.added;
+      out.mailed = assignMails_(out.task, added, actor, body.action === "add");
     }
+    return out;
   });
+}
+
+// Tabloyu değiştiren işlemler sırayla yapılır
+function write_(body, me, actor) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    switch (body.action) {
+      case "password": return { ok: true, session: changePassword_(me, body.current, body.next) };
+      case "update": return { ok: true, task: updateTask_(body.task, body.base, actor) };
+      case "comment": return { ok: true, entry: addComment_(body.id, body.text, actor) };
+      case "subAdd": return { ok: true, sub: addSub_(body.sub, actor) };
+      case "subUpdate": return { ok: true, sub: updateSub_(body.sub, actor) };
+      case "subDelete": return { ok: true, deleted: deleteSub_(body.id, actor) };
+      case "add": return { ok: true, task: addTask_(body.task, actor) };
+      case "delete": return { ok: true, deleted: deleteTask_(body.id, actor) };
+      case "unitSave": return Object.assign({ ok: true }, saveUnit_(body.oldName, body.unit, actor));
+      case "unitDelete":
+        if (body.name === me.name) throw new Error("Kendi kaydınızı silemezsiniz.");
+        return { ok: true, deleted: deleteUnit_(body.name, actor) };
+      case "mailSave": return { ok: true, mail: mailCall_(() => saveMail_(body.mail)) };
+      case "mailTest": return { ok: true, to: mailCall_(() => mailTest_(body.kind, me)) };
+      case "calendar": return { ok: true, to: mailCall_(() => calendarMail_(body.id, me)) };
+      case "typeSave": return Object.assign({ ok: true }, saveType_(body.oldName, body.type, actor));
+      case "typeDelete": return { ok: true, deleted: deleteType_(body.name, actor) };
+      default: throw new Error("Bilinmeyen işlem: " + body.action);
+    }
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ---- Yardımcılar -----------------------------------------------------------
@@ -778,6 +790,8 @@ function updateTask_(task, base, actor) {
     .map((f) => FIELD_LABELS[f] + ": " + (old[f] || "—") + " → " + (saved[f] || "—"));
   if (changes.length) log_(actor, task.id, old.done !== saved.done ? (saved.done ? "Tamamlandı" : "Yeniden açıldı") : "Güncellendi", changes.join("; "));
 
+  saved.added = people_(saved.unit).filter((p) => !has_(old.unit, p));
+
   // Tekrar eden görev bitince sonraki dönemin görevi açılır
   if (!old.done && saved.done && saved.repeat) {
     const due = shiftByRepeat_(saved.due || saved.doneDate, saved.repeat);
@@ -953,7 +967,7 @@ function deleteType_(name, actor) {
 const MAIL_NAME = "Tanıtım Ekip İş Takip Asistanı";
 const PAGE_URL = "https://yutanitim.github.io/is_takip/";
 const GUIDE_FILE = "kilavuz.pdf";
-const MAIL_DEFAULTS = { daily: false, dailyTime: "08:45", report: false, reportTime: "17:30", monthly: false, monthlyTime: "09:00" };
+const MAIL_DEFAULTS = { assign: true, daily: false, dailyTime: "08:45", report: false, reportTime: "17:30", monthly: false, monthlyTime: "09:00" };
 const MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const DAYS_TR = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
 
@@ -1023,8 +1037,8 @@ function mailSettings_() {
 
 function saveMail_(o) {
   o = o || {};
-  const old = mailSettings_(); // Yenilenmemiş eski sayfa ay raporu alanlarını göndermez; kayıtlı ayar korunur
-  const s = { daily: o.daily === true, dailyTime: String(o.dailyTime), report: o.report === true, reportTime: String(o.reportTime),
+  const old = mailSettings_(); // Yenilenmemiş eski sayfa sonradan eklenen alanları göndermez; kayıtlı ayar korunur
+  const s = { assign: o.assign === undefined ? old.assign : o.assign === true, daily: o.daily === true, dailyTime: String(o.dailyTime), report: o.report === true, reportTime: String(o.reportTime),
     monthly: o.monthly === undefined ? old.monthly : o.monthly === true, monthlyTime: String(o.monthlyTime || old.monthlyTime) };
   [s.dailyTime, s.reportTime, s.monthlyTime].forEach((t) => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error("Saati 08:45 biçiminde yazın."); });
   ScriptApp.getProjectTriggers().forEach((t) => {
@@ -1248,18 +1262,61 @@ function calendarMail_(id, me) {
   const t = readAll_().tasks.find((x) => x.id === String(id));
   if (!t) throw new Error(id + " numaralı görev bulunamadı.");
   if (!t.due) throw new Error("Takvime eklemek için göreve önce bir tarih girin.");
+  const c = calendarPart_(t);
+  const body = "<p><b>" + escHtml_(t.title) + "</b><br>" + c.time + (c.place ? "<br>" + escHtml_(c.place) : "") + "</p>" + c.html;
+  send_(to, "Takvime ekle: " + t.title + " (" + dateTr_(t.due) + ")", pageHtml_("Outlook takviminize ekleyin", body), [c.file]);
+  return to;
+}
+
+// Görev atanınca görevlilere hemen giden e-posta. Kendi kendine açılan tek kişilik görevde gitmez.
+// Sonuç sayfada gösterilir: kime gitti, kimin adresi eksik, neden gönderilemedi.
+function assignMails_(t, names, actor, isNew) {
+  const on = mailSettings_().assign;
+  const alone = isNew ? people_(t.unit).every((p) => p === actor) : false;
+  const to = isNew ? (alone ? [] : names) : names.filter((p) => p !== actor);
+  if (!on || !to.length || !isOpen_(t)) return null;
+  const out = { sent: [], missing: [], failed: [], error: "" };
+  const units = readUnits_();
+  const row = (k, v) => v ? "<tr><td style=\"padding:4px 14px 4px 0;color:#5d6b7e;vertical-align:top\">" + k + "</td><td style=\"padding:4px 0\">" + escHtml_(v) + "</td></tr>" : "";
+  let mail = null;
+  const make = () => {
+    const c = t.due ? calendarPart_(t) : null;
+    return {
+      subject: "Yeni görev: " + t.title + (t.due ? " (" + dateTr_(t.due) + ")" : ""),
+      html: pageHtml_("Size yeni bir görev atandı", "<p style=\"font-size:16px\"><b>" + escHtml_(t.title) + "</b></p><table style=\"border-collapse:collapse;font-size:14px\">" +
+        row("Tarih", c ? c.time : "Belirtilmedi") + row("Okul", t.school) + row("Yer", t.place) + row("İş türü", [t.type, t.direction].filter(Boolean).join(" · ")) +
+        row("Öğrenci sayısı", t.count) + row("İrtibat", t.contact) + row("Öncelik", t.priority) + row("Görevli", t.unit) + row("Atayan", actor) + row("Not", t.note) +
+        "</table>" + (people_(t.unit).length > 1 ? "<p>Görevlilerden biri tamamlayınca görev herkes için biter.</p>" : "") + (c ? c.html : "")),
+      files: c ? [c.file] : null
+    };
+  };
+  to.forEach((name) => {
+    const u = units.find((x) => x.name === name), address = u ? u.email.trim() : "";
+    if (!validEmail_(address)) { out.missing.push(name); return; }
+    try {
+      mail = mail || make();
+      mailCall_(() => send_(address, mail.subject, mail.html, mail.files));
+      out.sent.push(name);
+    } catch (e) {
+      out.failed.push(name);
+      out.error = String((e && e.message) || e).slice(0, 200);
+    }
+  });
+  return out;
+}
+
+// Tarihli görevin takvim dosyası ve Outlook bağlantısı
+function calendarPart_(t) {
   const when = eventTimes_(t);
   const place = [t.school, t.place].filter(Boolean).join(", ");
   const info = [[t.id, t.type, t.direction].filter(Boolean).join(" · "), "Görevli: " + t.unit, t.count ? "Öğrenci sayısı: " + t.count : "", t.contact ? "İrtibat: " + t.contact : "", t.note ? "Not: " + t.note : "", PAGE_URL].filter(Boolean).join("\n");
   const q = { path: "/calendar/action/compose", rru: "addevent", subject: t.title, startdt: when.start, enddt: when.end, location: place, body: info };
   if (when.allDay) q.allday = "true";
   const link = "https://outlook.office.com/calendar/deeplink/compose?" + Object.keys(q).filter((k) => q[k]).map((k) => k + "=" + encodeURIComponent(q[k])).join("&");
-  const body = "<p><b>" + escHtml_(t.title) + "</b><br>" + dateTr_(t.due) + (when.allDay ? ", tüm gün" : ", " + when.label) + (place ? "<br>" + escHtml_(place) : "") + "</p>" +
-    "<p>Ekteki <b>" + t.id + ".ics</b> dosyasını açıp <b>Kaydet</b> ya da <b>Takvime ekle</b> deyin.</p>" +
+  const html = "<p>Outlook takviminize eklemek için ekteki <b>" + t.id + ".ics</b> dosyasını açıp <b>Kaydet</b> ya da <b>Takvime ekle</b> deyin.</p>" +
     '<p>Dosya açılmazsa: <a href="' + escHtml_(link) + '">Outlook web takviminde aç</a></p>';
-  send_(to, "Takvime ekle: " + t.title + " (" + dateTr_(t.due) + ")", pageHtml_("Outlook takviminize ekleyin", body),
-    [Utilities.newBlob(ics_(t, when, place, info), "text/calendar", t.id + ".ics")]);
-  return to;
+  return { place: place, time: dateTr_(t.due) + (when.allDay ? ", tüm gün" : ", " + when.label), html: html,
+    file: Utilities.newBlob(ics_(t, when, place, info), "text/calendar", t.id + ".ics") };
 }
 
 // Türkiye saati yıl boyunca UTC+3'tür. Bitiş yoksa etkinlik bir saat sürer, başlangıç yoksa tüm gündür.
