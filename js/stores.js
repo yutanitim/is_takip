@@ -75,12 +75,12 @@
     async load() {
       const d = await this.post({ action: "load" });
       this.me = d.me;
-      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs, types: d.types, mail: d.mail, multi: !!d.multi };
+      return { me: d.me, tasks: d.tasks, units: d.units, unitInfo: d.unitInfo, subs: d.subs, types: d.types, mail: d.mail, multi: !!d.multi, invite: !!d.invite };
     }
 
     async changePassword(current, next) { this.session = (await this.post({ action: "password", current, next })).session; return this.session; }
-    async addTask(task) { const d = await this.post({ action: "add", task }); return { ...d.task, mailed: d.mailed }; }
-    async updateTask(task, base) { const d = await this.post({ action: "update", task, base: base || "" }); return { ...d.task, mailed: d.mailed }; }
+    async addTask(task, calendar) { const d = await this.post({ action: "add", task, calendar }); return { ...d.task, mailed: d.mailed, invited: d.invited }; }
+    async updateTask(task, base, calendar) { const d = await this.post({ action: "update", task, base: base || "", calendar }); return { ...d.task, mailed: d.mailed, invited: d.invited }; }
     async deleteTask(id) { await this.post({ action: "delete", id }); }
     async history(id) { return (await this.post({ action: "history", id })).entries || []; }
     async addComment(id, text) { return (await this.post({ action: "comment", id, text })).entry; }
@@ -202,7 +202,7 @@
       const u = people.find((x) => x.name === this.userName) || people[0];
       this.me = { name: u.name };
       const c = JSON.parse(JSON.stringify(this.data));
-      return { multi: true, me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types.map((t) => ({ ...t, dir: !!t.dir })),
+      return { multi: true, invite: true, me: this.me, tasks: c.tasks, subs: c.subs, unitInfo: c.unitInfo, types: c.types.map((t) => ({ ...t, dir: !!t.dir })),
         mail: { assign: true, daily: true, dailyTime: "08:45", report: true, reportTime: "17:30", monthly: false, monthlyTime: "09:00", last: {}, ...c.mail }, units: c.unitInfo.map((x) => x.name) };
     }
 

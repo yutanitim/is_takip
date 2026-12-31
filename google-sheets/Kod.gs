@@ -307,7 +307,7 @@ function doPost(e) {
     const me = checkSession_(body.session);
     const actor = me.name;
     if (body.action === "load") {
-      return Object.assign({ ok: true, me: { name: me.name }, mail: mailSettings_(), multi: true }, readAll_());
+      return Object.assign({ ok: true, me: { name: me.name }, mail: mailSettings_(), multi: true, invite: true }, readAll_());
     }
     if (body.action === "history") return { ok: true, entries: readLog_(body.id) };
 
@@ -316,7 +316,9 @@ function doPost(e) {
     if (body.action === "add" || body.action === "update") {
       const added = body.action === "add" ? people_(out.task.unit) : out.task.added;
       delete out.task.added;
-      out.mailed = assignMails_(out.task, added, actor, body.action === "add");
+      out.invited = inviteMails_(out.task, body.calendar, me);
+      out.mailed = assignMails_(out.task, added, actor, out.invited ? out.invited.sent : []);
+      if (out.invited) sendFiles_(out.task, out.invited, out.mailed ? out.mailed.sent : []);
     }
     return out;
   });
@@ -790,8 +792,6 @@ function updateTask_(task, base, actor) {
     .map((f) => FIELD_LABELS[f] + ": " + (old[f] || "—") + " → " + (saved[f] || "—"));
   if (changes.length) log_(actor, task.id, old.done !== saved.done ? (saved.done ? "Tamamlandı" : "Yeniden açıldı") : "Güncellendi", changes.join("; "));
 
-  saved.added = people_(saved.unit).filter((p) => !has_(old.unit, p));
-
   // Tekrar eden görev bitince sonraki dönemin görevi açılır
   if (!old.done && saved.done && saved.repeat) {
     const due = shiftByRepeat_(saved.due || saved.doneDate, saved.repeat);
@@ -802,6 +802,7 @@ function updateTask_(task, base, actor) {
       }), actor, saved.createdBy);
     }
   }
+  saved.added = people_(saved.unit).filter((p) => !has_(old.unit, p));
   return saved;
 }
 
@@ -987,6 +988,7 @@ function epostalariAc() {
   const s = mailSettings_();
   saveMail_({ daily: true, dailyTime: s.dailyTime, report: true, reportTime: s.reportTime, monthly: s.monthly, monthlyTime: s.monthlyTime });
   const quota = MailApp.getRemainingDailyQuota();
+  CalendarApp.getDefaultCalendar(); // Takvim daveti için izin de bu menüde istenir
   const missing = readUnits_().filter((u) => !validEmail_(u.email.trim())).map((u) => u.name);
   SpreadsheetApp.getUi().alert("E-postalar açıldı",
     "Hafta içi " + s.dailyTime + ": herkese kendi işlerinin özeti.\nCuma " + s.reportTime + ": haftalık rapor.\nSaatleri sayfadaki E-posta düğmesinden değiştirebilirsiniz.\n\n" +
@@ -1262,39 +1264,82 @@ function calendarMail_(id, me) {
   const t = readAll_().tasks.find((x) => x.id === String(id));
   if (!t) throw new Error(id + " numaralı görev bulunamadı.");
   if (!t.due) throw new Error("Takvime eklemek için göreve önce bir tarih girin.");
+  calendarFile_(t, to);
+  return to;
+}
+
+function calendarFile_(t, to) {
   const c = calendarPart_(t);
   const body = "<p><b>" + escHtml_(t.title) + "</b><br>" + c.time + (c.place ? "<br>" + escHtml_(c.place) : "") + "</p>" + c.html;
   send_(to, "Takvime ekle: " + t.title + " (" + dateTr_(t.due) + ")", pageHtml_("Outlook takviminize ekleyin", body), [c.file]);
-  return to;
+}
+
+// Kaydederken istenen takvim daveti. Google Takvim'den toplantı daveti olarak gider; Outlook bunu dosya açmadan gösterir.
+// want.me: kaydedenin kendisi, want.all: bütün görevliler. Davet gönderilemezse takvim dosyası e-postayla gider.
+function inviteMails_(t, want, me) {
+  if (!want || (!want.me && !want.all) || !t.due || !isOpen_(t)) return null;
+  const names = people_((want.all ? t.unit : "") + (want.me ? "," + me.name : ""));
+  const out = { sent: [], filed: [], missing: [], failed: [], error: "" };
+  const units = readUnits_(), to = {};
+  names.forEach((name) => {
+    const u = units.find((x) => x.name === name), address = u ? u.email.trim() : "";
+    if (validEmail_(address)) to[name] = address; else out.missing.push(name);
+  });
+  const ready = Object.keys(to);
+  if (!ready.length) return out;
+  try {
+    const c = calendarPart_(t), cal = CalendarApp.getDefaultCalendar();
+    const o = { description: c.info, location: c.place, guests: ready.map((n) => to[n]).join(","), sendInvites: true };
+    if (c.when.allDay) {
+      const d = t.due.split("-").map(Number);
+      cal.createAllDayEvent(t.title, new Date(d[0], d[1] - 1, d[2], 12), o);
+    } else cal.createEvent(t.title, new Date(c.when.start), new Date(c.when.end), o);
+    out.sent = ready;
+  } catch (e) {
+    const text = String((e && e.message) || e);
+    out.error = /permission|authoriz|yetkiniz|izniniz|izin/i.test(text)
+      ? "Google takvim izni verilmemiş. E-Tabloda İş Takip > 3. E-postaları aç menüsünü bir kez çalıştırın" : text.slice(0, 200);
+    out.waiting = to;
+  }
+  return out;
+}
+
+// Davet gönderilemediyse takvim dosyası gider; atama e-postası alanlara dosya zaten o e-postayla gitmiştir
+function sendFiles_(t, invited, mailed) {
+  const to = invited.waiting || {};
+  delete invited.waiting;
+  Object.keys(to).forEach((name) => {
+    if (mailed.indexOf(name) >= 0) { invited.filed.push(name); return; }
+    try { calendarFile_(t, to[name]); invited.filed.push(name); } catch (_) { invited.failed.push(name); }
+  });
 }
 
 // Görev atanınca görevlilere hemen giden e-posta. Kendi kendine açılan tek kişilik görevde gitmez.
 // Sonuç sayfada gösterilir: kime gitti, kimin adresi eksik, neden gönderilemedi.
-function assignMails_(t, names, actor, isNew) {
-  const on = mailSettings_().assign;
-  const alone = isNew ? people_(t.unit).every((p) => p === actor) : false;
-  const to = isNew ? (alone ? [] : names) : names.filter((p) => p !== actor);
-  if (!on || !to.length || !isOpen_(t)) return null;
+function assignMails_(t, to, actor, invited) {
+  if (!mailSettings_().assign || !to.length || people_(t.unit).every((p) => p === actor)) return null;
   const out = { sent: [], missing: [], failed: [], error: "" };
+  if (!isOpen_(t)) return Object.assign(out, { closed: true });
   const units = readUnits_();
   const row = (k, v) => v ? "<tr><td style=\"padding:4px 14px 4px 0;color:#5d6b7e;vertical-align:top\">" + k + "</td><td style=\"padding:4px 0\">" + escHtml_(v) + "</td></tr>" : "";
-  let mail = null;
-  const make = () => {
+  const mails = {};
+  const make = (inCalendar) => {
     const c = t.due ? calendarPart_(t) : null;
     return {
       subject: "Yeni görev: " + t.title + (t.due ? " (" + dateTr_(t.due) + ")" : ""),
       html: pageHtml_("Size yeni bir görev atandı", "<p style=\"font-size:16px\"><b>" + escHtml_(t.title) + "</b></p><table style=\"border-collapse:collapse;font-size:14px\">" +
         row("Tarih", c ? c.time : "Belirtilmedi") + row("Okul", t.school) + row("Yer", t.place) + row("İş türü", [t.type, t.direction].filter(Boolean).join(" · ")) +
         row("Öğrenci sayısı", t.count) + row("İrtibat", t.contact) + row("Öncelik", t.priority) + row("Görevli", t.unit) + row("Atayan", actor) + row("Not", t.note) +
-        "</table>" + (people_(t.unit).length > 1 ? "<p>Görevlilerden biri tamamlayınca görev herkes için biter.</p>" : "") + (c ? c.html : "")),
-      files: c ? [c.file] : null
+        "</table>" + (people_(t.unit).length > 1 ? "<p>Görevlilerden biri tamamlayınca görev herkes için biter.</p>" : "") + (inCalendar ? "<p>Takvim daveti ayrı bir e-posta olarak gönderildi.</p>" : c ? c.html : "")),
+      files: c && !inCalendar ? [c.file] : null
     };
   };
   to.forEach((name) => {
     const u = units.find((x) => x.name === name), address = u ? u.email.trim() : "";
     if (!validEmail_(address)) { out.missing.push(name); return; }
     try {
-      mail = mail || make();
+      const inCalendar = invited.indexOf(name) >= 0; // Davet alana ayrıca dosya eklenmez, etkinlik iki kez görünmesin
+      const mail = mails[inCalendar] = mails[inCalendar] || make(inCalendar);
       mailCall_(() => send_(address, mail.subject, mail.html, mail.files));
       out.sent.push(name);
     } catch (e) {
@@ -1315,7 +1360,7 @@ function calendarPart_(t) {
   const link = "https://outlook.office.com/calendar/deeplink/compose?" + Object.keys(q).filter((k) => q[k]).map((k) => k + "=" + encodeURIComponent(q[k])).join("&");
   const html = "<p>Outlook takviminize eklemek için ekteki <b>" + t.id + ".ics</b> dosyasını açıp <b>Kaydet</b> ya da <b>Takvime ekle</b> deyin.</p>" +
     '<p>Dosya açılmazsa: <a href="' + escHtml_(link) + '">Outlook web takviminde aç</a></p>';
-  return { place: place, time: dateTr_(t.due) + (when.allDay ? ", tüm gün" : ", " + when.label), html: html,
+  return { when: when, info: info, place: place, time: dateTr_(t.due) + (when.allDay ? ", tüm gün" : ", " + when.label), html: html,
     file: Utilities.newBlob(ics_(t, when, place, info), "text/calendar", t.id + ".ics") };
 }
 

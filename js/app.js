@@ -887,6 +887,7 @@
       state.tasks = data.tasks;
       state.units = data.units;
       state.mail = data.mail || null;
+      state.invite = !!data.invite; // Kaydederken takvim daveti
       state.multi = !!data.multi; // E-Tablodaki kod eski sürümse göreve tek kişi atanır
       $("#mailBtn").hidden = !state.mail; // E-Tablodaki kod eski sürümse e-posta yoktur
       state.types = data.types || defaultTypes(cfg);
@@ -921,18 +922,18 @@
   }
 
   // base: görevin düzenlemeye başlandığı andaki hali (aynı anda düzenleme kontrolü için)
-  async function saveTask(task, isNew, base) {
+  async function saveTask(task, isNew, base, calendar) {
     try {
       let saved = task;
       if (isNew) {
-        saved = await state.store.addTask(task, state.tasks);
+        saved = await state.store.addTask(task, calendar);
         const note = mailedNote(saved);
         state.tasks.push(saved);
         toast(`${saved.id} eklendi${note.text}`, note.bad);
       } else {
         const i = state.tasks.findIndex((t) => t.id === task.id);
         const prev = base || state.tasks[i];
-        saved = { ...task, ...(await state.store.updateTask(task, prev.updatedAt || "")) };
+        saved = { ...task, ...(await state.store.updateTask(task, prev.updatedAt || "", calendar)) };
         const note = mailedNote(saved);
         state.tasks[i] = saved;
         const next = saved.spawned;
@@ -1374,7 +1375,14 @@
     updateDoneControls();
     form.querySelector("[type=submit]").hidden = !work;
     form.querySelector("[data-action=cancel]").textContent = work ? "Vazgeç" : "Kapat";
-    $("#calRow").hidden = !task || !state.mail || !task.due;
+    // Tarihli kayıtlı görevde düğme, yeni ya da tarihsiz görevde "kaydedince ekle" kutusu
+    const calNow = !!(task && task.due), oldServer = cfg.sheetsUrl && !state.mail;
+    $("#calRow").hidden = !oldServer && (!state.mail || (!calNow && !work));
+    $("#calBtn").hidden = !!oldServer || !calNow;
+    $("#calLater").hidden = !!oldServer || calNow;
+    $("#calAllRow").hidden = !!oldServer || calNow || !state.invite;
+    $("#calCheck").checked = $("#calAll").checked = false;
+    $("#calHint").textContent = oldServer ? "Outlook takvimine ekleme kapalı: E-Tablodaki Kod.gs eski sürüm." : calNow || !state.invite ? "Kayıtlı e-postanıza takvim dosyası gönderilir." : "Kaydedince Outlook toplantı daveti gönderilir.";
     resetDeleteBtn();
     $("#deleteTaskBtn").hidden = !task || !mine;
     $("#creatorNote").hidden = !t.createdBy;
@@ -1409,9 +1417,21 @@
 
   // Atama e-postasının sonucu: kime gitti, kime gidemedi
   function mailedNote(saved) {
-    const m = saved.mailed;
+    const m = saved.mailed, v = saved.invited;
     delete saved.mailed;
+    delete saved.invited;
+    const inv = !v ? "" : [v.sent.length ? `. Takvim daveti gitti: ${v.sent.join(", ")}` : "",
+      v.filed.length ? `. Takvim daveti gönderilemedi, takvim dosyası e-postayla gitti: ${v.filed.join(", ")} (${v.error})` : "",
+      v.failed.length ? `. Takvime eklenemedi: ${v.failed.join(", ")} (${v.error})` : "",
+      v.missing.length ? `. E-postası olmadığı için takvime eklenemeyen: ${v.missing.join(", ")}` : ""].join("");
+    const a = assignNote(m);
+    return { text: a.text + inv, bad: a.bad || !!(v && (v.filed.length || v.failed.length || v.missing.length)) };
+  }
+
+  function assignNote(m) {
+    state.mailedMe = !!m && m.sent.includes(state.me.name);
     if (!m) return { text: "", bad: false };
+    if (m.closed) return { text: ". Görev kapalı olduğu için e-posta gitmedi", bad: false };
     return {
       bad: !!(m.missing.length || m.failed.length),
       text: [m.sent.length ? `. E-posta gitti: ${m.sent.join(", ")}` : "",
@@ -1706,6 +1726,8 @@
     if (task.startTime && task.endTime && task.endTime < task.startTime) {
       toast("Bitiş saati başlangıç saatinden önce olamaz.", true); form.endTime.focus(); return;
     }
+    const calendar = { me: $("#calCheck").checked, all: $("#calAll").checked }, toCalendar = calendar.me || calendar.all;
+    if (toCalendar && !task.due && !task.startTime && !task.endTime) { toast("Outlook takvimine eklemek için tarih girin.", true); form.due.focus(); return; }
     // Saat girilip tarih boş bırakıldıysa iş bugüne planlanmış sayılır
     if ((task.startTime || task.endTime) && !task.due) task.due = todayIso();
     const final = withStatus(task, task.status);
@@ -1713,11 +1735,17 @@
     const btn = form.querySelector("[type=submit]");
     btn.disabled = true;
     const isNew = !state.editingId;
-    const saved = await saveTask(final, isNew, state.dialogBase);
+    const saved = await saveTask(final, isNew, state.dialogBase, state.invite && toCalendar ? calendar : undefined);
     if (saved && isNew && state.pendingSubs.length) {
       for (const sub of state.pendingSubs) await addSubFor(saved.id, canDone(saved) ? sub : { ...sub, done: false });
       state.expanded.add(saved.id);
       renderFiltered();
+    }
+    // Atama e-postası bana da gittiyse takvim dosyası zaten ekindedir
+    if (saved && toCalendar && (!state.invite || !cfg.sheetsUrl) && !state.mailedMe) {
+      const note = $("#toast").textContent;
+      try { toast(`${note}. Takvim e-postası gönderildi: ${await state.store.calendarMail(saved.id)}`); }
+      catch (e) { if (!sessionEnded(e)) toast(`${note}. Takvime eklenemedi: ${e.message || e}`, true); }
     }
     btn.disabled = false;
     if (saved) $("#taskDialog").close();
@@ -2126,6 +2154,7 @@
     document.querySelectorAll("[data-monthly]").forEach((el) => { el.hidden = !("monthly" in m); }); // E-Tablodaki kod eski sürümse yoktur
     const missing = state.unitInfo.filter((u) => !u.email).map((u) => u.name);
     $("#mailNote").textContent = [
+      "assign" in m ? "" : "Görev atanınca e-posta gitmez: E-Tablodaki Kod.gs eski sürüm. Yeni kodu yapıştırıp Dağıtımları yönet penceresinden Yeni sürüm olarak dağıtın.",
       missing.length ? `E-postası olmayanlara gönderilmez: ${missing.join(", ")}. "Ekibi yönet" penceresinden ekleyebilirsiniz.` : "",
       last.at ? `Son gönderim: ${fmtStamp(last.at)}, ${{ report: "haftalık rapor", monthly: "aylık rapor" }[last.kind] || "günlük özet"}, ${last.sent.length} kişi.` : "",
       last.failed && last.failed.length ? `Gönderilemedi: ${last.failed.join("; ")}` : ""

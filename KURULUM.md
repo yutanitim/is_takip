@@ -18,6 +18,7 @@ Eski İş Takip tablonuzu kullanmayın, yeni bir E-Tablo açın.
    Herkes ilk girişten sonra şifresini sayfadaki **Şifre değiştir** düğmesiyle değiştirebilir.
 3. E-posta gitmesini istiyorsanız **Ekip** sayfasına e-postaları yazın ve **İş Takip → 3. E-postaları aç** menüsünü çalıştırıp izin verin.
    Görev açılınca seçilen bütün görevlilere hemen e-posta gider; sonradan eklenen görevliye de gider. E-postası yazılı olmayan kişiye gitmez, sayfa bunu söyler.
+   Yeni görevde takvime ekleme kutusu işaretlenirse Google Takvim'den Outlook toplantı daveti gider. Bu izin de aynı menüde istenir; etkinlikler E-Tablo sahibinin Google Takviminde de görünür.
    Hafta içi 08.45'te herkese kendi işlerinin özeti, cuma 17.30'da haftalık rapor gider. Saatler sayfadaki **E-posta** düğmesinden değişir.
    Aynı menüdeki **4. Kullanım kılavuzunu ekibe gönder** ile PDF kılavuz herkese gider. Sayfadaki **Ekibi yönet** penceresinden e-postasıyla eklenen yeni kişiye de kendiliğinden gider.
    Google, seçilen saatten 15 dakika önce ya da sonra gönderebilir.
